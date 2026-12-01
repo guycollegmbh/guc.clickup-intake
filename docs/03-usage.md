@@ -19,6 +19,25 @@ Danach gibt es in Outlook die Kategorien «ClickUp», «ClickUp ✓» und «Supp
 3. **Erstellen:** **«Task erstellen»** klicken. Die Anhänge werden im Hintergrund hochgeladen. Ist
    alles durch, trägt die Mail in Outlook **«ClickUp ✓»**.
 
+## Direkt in Outlook: die Sidebar
+
+Ohne Umweg über die Kategorie geht es auch direkt in Outlook. In einer geöffneten Mail auf
+**«An ClickUp»** klicken (Outlook auf dem Mac und im Web: in der Symbolleiste der Mail oder unter
+«Apps», auf dem iPhone unter den drei Punkten). Rechts öffnet sich die Sidebar «ClickUp-Intake».
+
+- Taskname (aus dem Betreff, änderbar), Ziel-List, Zuständige, Fälligkeit, Priorität und Anhänge
+  sind wie in der App vorbelegt. **«Task erstellen»** legt den Task an, die Anhänge folgen im
+  Hintergrund.
+- Eine Mail, die noch nicht im Eingang ist, zeigt die Sidebar als «Nicht im Eingang». Sie kommt
+  erst mit «Task erstellen» oder «An Support weiterleiten» in die App. Nur Ansehen speichert nichts.
+- **«An Support weiterleiten»** und **«Verwerfen»** fragen vorher nach. «Verwerfen» gibt es nur
+  für Mails im Eingang.
+- **«In App öffnen»** zeigt die Mail mit Original und Beschreibung in der App.
+- Mit der Stecknadel bleibt die Sidebar offen und folgt der ausgewählten Mail.
+- Ist die Mail schon erledigt, zeigt die Sidebar den Status und den Link zum Task.
+- Die Sidebar funktioniert für Mails im eigenen Postfach. Hinweise wie «ClickUp nicht verbunden»
+  oder «Verbindung zu Microsoft 365 unterbrochen» führen mit einem Link in die App.
+
 ## Task oder Ticket?
 
 **Alles, was eine Antwort an einen Kunden erfordert, gehört ins Ticketsystem.** Dafür auf der

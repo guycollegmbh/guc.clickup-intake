@@ -75,6 +75,49 @@ der Enterprise-App die Gruppe zuweisen (Benutzer und Gruppen), sonst kann sich n
 - Gerätecode gesperrt: `--manual` (Werte einer von Hand angelegten Registration).
 - Kategorien in einem Postfach reparieren: `php artisan intake:setup-categories {upn?}`.
 
+## Outlook-Sidebar (E12)
+
+Die Sidebar «ClickUp-Intake» in Outlook (Mac, Web, Windows, iPhone) meldet sich per Nested App
+Authentication an der bestehenden App-Registration an. Einmalig:
+
+1. **Registration ergänzen.** Bei einer Neueinrichtung macht `intake:install` das mit. Für die
+   bestehende Produktion:
+   `sudo -u clickupintake php artisan intake:install --outlook-addin`. Ein M365-Admin meldet sich
+   per Gerätecode an. Der Befehl findet die Registration über die gespeicherte Objekt-ID und setzt
+   Application-ID-URI `api://{Client-ID}`, den Scope `access_as_user` (nur Admin-Zustimmung),
+   Tokenversion 2, die SPA-Rücksprung-Adresse `brk-multihub://intake.guycolle.services` und die
+   Zustimmung für alle Benutzer. Web-Rücksprung, Secret und Graph-Berechtigungen bleiben, wie sie
+   sind.
+2. **Caddy.** Den Block aus `deploy/Caddyfile.snippet` übernehmen: `X-Frame-Options` gilt nicht
+   mehr für `/outlook-addin/*`. Die App sendet dort selbst `Content-Security-Policy:
+   frame-ancestors` mit den Outlook-Domains (`config/intake.php`, `outlook_addin.frame_ancestors`).
+   `caddy validate`, `systemctl reload caddy`. Prüfen:
+   `curl -sI https://intake.guycolle.services/outlook-addin/taskpane.html` zeigt die CSP und kein
+   `X-Frame-Options`.
+3. **Manifest erzeugen.**
+   `sudo -u clickupintake php artisan intake:addin-manifest` schreibt
+   `storage/app/outlook-addin-manifest.xml` (URLs aus `APP_URL`, die Add-in-ID bleibt in
+   `settings`). Datei herunterladen.
+4. **Verteilen.** Microsoft 365 Admin Center, Einstellungen, Integrierte Apps, «Benutzerdefinierte
+   Apps hochladen», Typ Office-Add-in, Manifest-Datei hochladen. Zuweisen an die Gruppe der
+   Enterprise-App. Bis die Schaltfläche «An ClickUp» in Outlook erscheint, kann es bis zu 24
+   Stunden dauern.
+5. **Ohne Gerätecode (`--manual`):** Die Sidebar im Entra-Portal von Hand einrichten, unter der
+   App-Registration:
+   - «Eine API verfügbar machen»: Anwendungs-ID-URI `api://{Client-ID}` setzen, Bereich
+     `access_as_user` hinzufügen (Zustimmung: nur Administratoren, aktiviert).
+   - «Manifest»: `requestedAccessTokenVersion` (bzw. `accessTokenAcceptedVersion`) auf `2`.
+   - «Authentifizierung»: Plattform «Single-Page-Anwendung» mit der Umleitungs-URI
+     `brk-multihub://intake.guycolle.services`.
+   - «API-Berechtigungen»: eigene API, `access_as_user` hinzufügen, «Administratorzustimmung
+     erteilen».
+6. **Änderungen am Manifest:** `outlook_addin.version` in `config/intake.php` erhöhen, Manifest neu
+   erzeugen und in «Integrierte Apps» unter der bestehenden App aktualisieren.
+
+Die API der Sidebar (`/api/outlook/*`) ist zustandslos (keine Session, kein Cookie) und auf
+60 Anfragen pro Minute und Benutzer begrenzt (`AuthenticateOutlookAddin`). Abgelehnte Tokens
+stehen im Log mit Grund, nie mit Inhalt.
+
 ## ClickUp
 
 1. Ein Workspace-Admin legt in ClickUp unter Settings, Apps eine OAuth-App an. Redirect-URLs:

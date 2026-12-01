@@ -1,5 +1,6 @@
 <?php
 
+use App\ClickUp\UserClickUp;
 use App\Enums\IntakeStatus;
 use App\Filament\Resources\IntakeItems\Pages\TriageIntakeItem;
 use App\Intake\AttachmentStore;
@@ -816,3 +817,29 @@ it('names the missing attachments when the upload job fails', function () {
 
     expect($item->fresh()->error)->toBe('Der Upload wurde abgebrochen. Nicht hochgeladen: «b.pdf», «c.pdf».');
 });
+
+it('ignores attachment ids of another item', function () {
+    $item = taskItem();
+    $foreign = taskAttachment(taskItem(), 'fremd.pdf', selected: false);
+    fakeTaskRoutes();
+    Queue::fake();
+
+    expect(app(TriageActions::class)->createTask($item, $item->user, draft(['attachment_ids' => [$foreign->id]])))->toBe(TriageResult::Done);
+
+    expect($foreign->fresh()->selected_for_upload)->toBeFalse()
+        ->and($foreign->fresh()->item->status)->toBe(IntakeStatus::Pending);
+});
+
+it('refuses a list or member the acting user was not offered', function (array $overrides) {
+    $item = taskItem();
+    fakeTaskRoutes();
+    app(UserClickUp::class)->options($item->user);
+
+    expect(app(TriageActions::class)->createTask($item, $item->user, draft($overrides)))->toBe(TriageResult::InvalidSelection);
+
+    expect($item->fresh()->status)->toBe(IntakeStatus::Pending)
+        ->and(clickUpRequests('/task'))->toBe([]);
+})->with([
+    'unknown list' => [['list_id' => '999']],
+    'unknown member' => [['assignee_ids' => ['777']]],
+]);

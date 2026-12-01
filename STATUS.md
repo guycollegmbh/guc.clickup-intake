@@ -13,6 +13,7 @@ Stand 2026-11-03. **V1 in Produktion** auf vps06, `https://intake.guycolle.servi
 | 5 | ClickUp-Client, OAuth je User, Task erstellen, Regeln | erledigt, reviewt, mit echtem ClickUp geprüft |
 | 6 | Tests | erledigt (509 Tests, CI grün) |
 | 7 | Doku und Abschluss | erledigt: `docs/02-setup.md`, `docs/03-usage.md`, Deploy vps06 |
+| E12 | Outlook-Sidebar (ersetzt Phase C) | umgesetzt 2026-12-01, Reviews und Tenant-Test offen |
 
 ## Schritt 1
 
@@ -381,4 +382,47 @@ Für Schritt 7 (`docs/02-setup.md`):
   ClickUp-Beschreibungen, ClickUp-Upload-Grenzen, Gäste in ClickUp-Members.
 - Sichtprüfung Dunkelmodus und Handybreite.
 - Redis auf vps06 ohne Passwort (betrifft alle Apps, nur 127.0.0.1).
-- Phase C (Outlook-Button) frühestens nach 2 bis 4 Wochen Betrieb.
+- Phase C ersetzt durch E12 (Outlook-Sidebar), siehe unten.
+
+## E12 Outlook-Sidebar (2026-12-01)
+
+- Anmeldung per Nested App Authentication (`@azure/msal-browser` 5.30, `createNestablePublicClientApplication`),
+  Token für `api://{clientId}/access_as_user`. Prüfung in `AddinTokenValidator`
+  (`firebase/php-jwt` direkt, RS256, JWKS des Tenants 24 h im Cache, unbekannte `kid` lädt
+  höchstens alle 5 Minuten neu, ohne Retry, Leeway 120 s).
+- `/api/outlook/*` (`items`, `items/task`, `items/forward`, `items/discard`, alle mit `rest_id`):
+  `AuthenticateOutlookAddin` (Bearer, User über `oid`, nur aktive), Limit 60 pro Minute und User,
+  600 pro Minute und Adresse vor der Anmeldung (Konstanten). Keine Session, kein Cookie.
+- `OutlookSidebar` (Nachtrag E12): Öffnen liest nur (Item oder Vorschau ohne Zeile, Datei, Body
+  und Anhang-Inhalt). Import erst bei «Task erstellen» und «Weiterleiten», Anhang-Auswahl über die
+  Graph-Attachment-ID. Ein fehlgeschlagener Import wird bei der nächsten Aktion nach Ablauf der
+  Wartezeit wiederholt (auch ohne Kategorie), die Meldung nennt den nächsten Versuch. «Verwerfen»
+  nur für Mails im Eingang. Unique-Konflikt mit dem Poll: zweiter
+  Versuch. Ohne Abrufzeitpunkt (`listedAt` null) wird ein verworfenes Item nie wieder geöffnet,
+  ausser die Mail trägt wieder «ClickUp».
+- Import: `pending` ohne `imported_at` gilt als laufender Import und wird nicht neu geholt, nur
+  `failed`. Sperre je Item um den Import, geteilt von Poll und Sidebar.
+- Aktionen nur über `TriageActions` (Policy, Sperre). List und Zuständige prüft
+  `TriageActions::createTask` gegen die gecachten Optionen des Users (Triage und Sidebar, ohne
+  ClickUp-Aufruf, E10). ClickUp-Bereitschaft an einer Stelle: `UserClickUp::unavailableReason()`
+  und `options()`. Weiterleiten und Verwerfen verlangen `confirmed`.
+- Token: `azp` muss die Client-ID sein. JWKS mit Timeout 5 s, nach Fehler 30 s Pause, zuletzt
+  bekannte Schlüssel bleiben bis 7 Tage in Gebrauch.
+- CSP der Taskpane: `default-src 'self'`, Skripte nur `'self'` und appsforoffice.microsoft.com.
+  Mit echtem Office.js in Chrome (ausserhalb Outlook) geprüft: Office.js setzt Inline-Styles und
+  bettet seinen Telemetrie-Dienst ein, darum `style-src 'unsafe-inline'` und `frame-src` dafür.
+- Filament 5.12.3 (Sicherheitshinweise), `composer audit` ohne Befund.
+- `intake:install --outlook-addin` (auch Teil der vollen Einrichtung), `intake:addin-manifest`
+  (Add-in-only XML, Desktop und Mobile, Pinning, ID in `settings`).
+- Seite `/outlook-addin/taskpane.html` mit `frame-ancestors` aus `config/intake.php`, Caddy setzt
+  `X-Frame-Options` dort nicht mehr.
+- Geprüft: Pest (Token, Middleware, Endpunkte, Policy, Import, Registrar, Manifest), Darstellung
+  mit nachgebautem Outlook und NAA-Bridge in Chrome (hell, dunkel, 320 und 360 px).
+- Nicht geprüft (nur in echtem Outlook bzw. Tenant möglich): NAA in Outlook Mac, Web, Windows,
+  iOS, Annahme des Manifests im Admin Center, `brk-multihub`-Rücksprung, Admin-Zustimmung für den
+  eigenen Scope ohne `requiredResourceAccess`, `azp` in NAA-Tokens gleich Client-ID, Liste der
+  `frame-ancestors`, CSP mit den Host-Skripten von Office.js in Outlook, `itemId` auf iOS.
+- Vorschau: ein Bild mit cid-Verweis, das Graph nicht als inline meldet, steht in der Vorschau
+  in der Anhangliste (ohne Body nicht erkennbar), nach dem Import gilt es als inline.
+- Offen: `.claude/rules/intake.md` R3 und R4 an E12 anpassen (Regeldatei, Änderung durch den
+  Inhaber).

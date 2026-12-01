@@ -38,8 +38,9 @@ class IntakeItemPolicy
     }
 
     /**
-     * Forwarding needs a completely imported item. A failed import is retried by the poll,
-     * which would overwrite a forward error (E8, E9). Until then it can only be discarded.
+     * Forwarding needs a completely imported item. A failed import is retried by the poll (marked
+     * mails) or by an action in the Outlook sidebar (E12), which would overwrite a forward error
+     * (E8, E9). Until then it can only be discarded.
      */
     public function forward(User $user, IntakeItem $item): bool
     {

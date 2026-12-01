@@ -38,4 +38,26 @@ return [
         ],
     ],
 
+    // Outlook sidebar (docs/01-decisions.md E12).
+    'outlook_addin' => [
+        // Raise it with every change of the manifest, the M365 Admin Center only takes a new
+        // version.
+        'version' => '1.0.0.0',
+
+        // Pages that may show the sidebar in a frame (Outlook on the web and the new Outlook).
+        // Desktop and mobile clients show it outside of a frame.
+        'frame_ancestors' => [
+            'https://outlook.office.com',
+            'https://outlook.office365.com',
+            'https://outlook.live.com',
+            'https://outlook.cloud.microsoft',
+            'https://*.cloud.microsoft',
+            'https://*.office.com',
+            'https://*.office365.com',
+            'https://*.officeapps.live.com',
+            'https://*.cdn.office.net',
+            'https://*.outlook.com',
+        ],
+    ],
+
 ];

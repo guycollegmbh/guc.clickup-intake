@@ -13,9 +13,14 @@ intake.guycolle.services {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		X-Frame-Options "SAMEORIGIN"
 		-Server
 	}
+
+	# Outlook sidebar (E12): Outlook on the web shows /outlook-addin/* in a frame. No
+	# X-Frame-Options there, the app sends "Content-Security-Policy: frame-ancestors" with the
+	# Outlook domains itself (config/intake.php, outlook_addin.frame_ancestors).
+	@not_outlook_addin not path /outlook-addin/*
+	header @not_outlook_addin X-Frame-Options "SAMEORIGIN"
 
 	log {
 		format console

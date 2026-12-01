@@ -1,5 +1,6 @@
 <?php
 
+use App\Console\Commands\Install;
 use App\Enums\Role;
 use App\Microsoft\MicrosoftApp;
 use App\Microsoft\Setup\AppRegistrar;
@@ -138,7 +139,7 @@ it('resumes its own registration by stored object id after an aborted run', func
 
     // Redirect URIs are replaced, not merged, and `web` is sent complete.
     Http::assertSent(fn (Request $r) => $r->method() === 'PATCH' && $r->url() === GRAPH.'/applications/app-object'
-        && $r['web'] === [
+        && ($r['web'] ?? null) === [
             'redirectUris' => ['https://intake.guycolle.services/auth/microsoft/callback'],
             'homePageUrl' => 'https://intake.guycolle.services/',
         ]
@@ -318,4 +319,125 @@ it('does not overwrite an existing setup in manual mode without --force', functi
     $this->artisan('intake:install', ['--manual' => true])->assertFailed();
 
     expect(app(MicrosoftApp::class)->clientSecret())->toBe('client-secret');
+});
+
+describe('Outlook sidebar (E12)', function () {
+    function configureInstalledApp(): void
+    {
+        configureMicrosoftApp();
+        Setting::put(MicrosoftApp::SETTING_CLIENT_ID, CLIENT);
+        Setting::put(MicrosoftApp::SETTING_APP_OBJECT_ID, 'app-object');
+        Setting::put(MicrosoftApp::SETTING_SERVICE_PRINCIPAL_ID, 'sp-1');
+    }
+
+    /**
+     * @param  array<string, mixed>  $application  as Graph returns it
+     * @param  list<array<string, mixed>>  $grants
+     */
+    function fakeAddinGraph(array $application, array $grants = []): void
+    {
+        Http::fake([
+            ...fakeDeviceCodeAndToken(),
+            GRAPH.'/applications/app-object?*' => Http::response(['id' => 'app-object', 'appId' => CLIENT, ...$application]),
+            GRAPH.'/applications/app-object' => Http::response([], 204),
+            GRAPH.'/oauth2PermissionGrants?*' => Http::response(['value' => $grants]),
+            GRAPH.'/oauth2PermissionGrants/*' => Http::response([], 204),
+            GRAPH.'/oauth2PermissionGrants' => Http::response(['id' => 'grant-addin']),
+        ]);
+    }
+
+    function addinPatch(): Request
+    {
+        return Http::recorded(fn (Request $r) => $r->method() === 'PATCH' && $r->url() === GRAPH.'/applications/app-object')->sole()[0];
+    }
+
+    it('adds scope, v2 tokens, the NAA redirect and consent to the own registration only', function () {
+        configureInstalledApp();
+        fakeAddinGraph([
+            'identifierUris' => [],
+            'api' => ['requestedAccessTokenVersion' => null, 'oauth2PermissionScopes' => [], 'preAuthorizedApplications' => [], 'knownClientApplications' => []],
+        ]);
+
+        $this->artisan('intake:install', ['--outlook-addin' => true])
+            ->expectsOutputToContain('intake:addin-manifest')
+            ->assertSuccessful();
+
+        $patch = addinPatch();
+        expect($patch['identifierUris'])->toBe(['api://'.CLIENT])
+            ->and($patch['api']['requestedAccessTokenVersion'])->toBe(2)
+            ->and($patch['api']['preAuthorizedApplications'])->toBe([])
+            ->and($patch['api']['oauth2PermissionScopes'])->toHaveCount(1)
+            ->and($patch['api']['oauth2PermissionScopes'][0])->toMatchArray([
+                'id' => AppRegistrar::ADDIN_SCOPE_ID,
+                'value' => 'access_as_user',
+                'type' => 'Admin',
+                'isEnabled' => true,
+            ])
+            ->and($patch['spa'])->toBe(['redirectUris' => ['brk-multihub://intake.guycolle.services']])
+            ->and(isset($patch['web']))->toBeFalse()
+            ->and(isset($patch['requiredResourceAccess']))->toBeFalse();
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'GET' && str_starts_with($r->url(), GRAPH.'/applications/app-object?'));
+        Http::assertNotSent(fn (Request $r) => str_contains(urldecode($r->url()), 'displayName'));
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST' && $r->url() === GRAPH.'/oauth2PermissionGrants'
+            && $r['clientId'] === 'sp-1' && $r['resourceId'] === 'sp-1'
+            && $r['consentType'] === 'AllPrincipals' && $r['scope'] === 'access_as_user');
+    });
+
+    it('keeps other scopes and the id of an existing access_as_user, and extends an existing grant', function () {
+        configureInstalledApp();
+        $other = ['id' => 'other-scope', 'value' => 'something_else', 'type' => 'User', 'isEnabled' => true];
+        fakeAddinGraph([
+            'identifierUris' => ['api://'.CLIENT, 'api://intake.example.test'],
+            'api' => ['oauth2PermissionScopes' => [$other, ['id' => 'existing-id', 'value' => 'access_as_user', 'isEnabled' => true]]],
+        ], grants: [['id' => 'grant-1', 'scope' => 'something_else']]);
+
+        $this->artisan('intake:install', ['--outlook-addin' => true])->assertSuccessful();
+
+        $patch = addinPatch();
+        expect($patch['identifierUris'])->toBe(['api://'.CLIENT, 'api://intake.example.test'])
+            ->and(collect($patch['api']['oauth2PermissionScopes'])->pluck('id')->all())->toBe(['other-scope', 'existing-id'])
+            ->and($patch['api']['oauth2PermissionScopes'][0])->toBe($other);
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'PATCH' && $r->url() === GRAPH.'/oauth2PermissionGrants/grant-1'
+            && $r['scope'] === 'something_else access_as_user');
+        Http::assertNotSent(fn (Request $r) => $r->method() === 'POST' && $r->url() === GRAPH.'/oauth2PermissionGrants');
+    });
+
+    it('uses the port of APP_URL for the redirect', function () {
+        config(['app.url' => 'https://localhost:8443']);
+
+        expect(Install::addinHost())->toBe('localhost:8443');
+    });
+
+    it('refuses without an installation of its own', function () {
+        configureMicrosoftApp();
+        Http::fake();
+
+        $this->artisan('intake:install', ['--outlook-addin' => true])->assertFailed();
+
+        Http::assertNothingSent();
+    });
+
+    it('refuses an admin of another tenant', function () {
+        configureInstalledApp();
+        Http::fake(fakeDeviceCodeAndToken(tenant: '99999999-9999-9999-9999-999999999999'));
+
+        $this->artisan('intake:install', ['--outlook-addin' => true])->assertFailed();
+
+        Http::assertNotSent(fn (Request $r) => str_starts_with($r->url(), GRAPH));
+    });
+
+    it('is part of the full setup', function () {
+        fakeGraph();
+
+        runInstall()
+            ->expectsConfirmation('Guy Admin (admin@guycolle.ch) wird App-Admin und sieht die Mails aller Benutzer in der Queue. Einverstanden?', 'yes')
+            ->expectsOutputToContain('Outlook-Sidebar')
+            ->assertSuccessful();
+
+        Http::assertSent(fn (Request $r) => $r->method() === 'PATCH' && $r->url() === GRAPH.'/applications/app-object'
+            && ($r['spa'] ?? null) === ['redirectUris' => ['brk-multihub://intake.guycolle.services']]
+            && ($r['identifierUris'] ?? null) === ['api://'.CLIENT]);
+    });
 });

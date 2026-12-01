@@ -2,6 +2,7 @@
 
 namespace App\Microsoft\Setup;
 
+use App\Microsoft\AddinTokenValidator;
 use App\Microsoft\GraphClient;
 use App\Microsoft\GraphException;
 use Carbon\CarbonImmutable;
@@ -26,6 +27,12 @@ class AppRegistrar
     public const GRAPH_APP_ID = '00000003-0000-0000-c000-000000000000';
 
     public const SECRET_LIFETIME_MONTHS = 24;
+
+    /**
+     * Id of the delegated scope access_as_user of the Outlook sidebar (E12). Fixed, so every run
+     * updates the same scope instead of adding another one.
+     */
+    public const ADDIN_SCOPE_ID = '50021f1a-31ac-438d-8026-03f0edcd5687';
 
     /** @var Closure(string): void */
     private Closure $log;
@@ -132,6 +139,106 @@ class AppRegistrar
         }
 
         return $removed;
+    }
+
+    /**
+     * Outlook sidebar with Nested App Authentication (E12): Application ID URI api://{clientId},
+     * delegated scope access_as_user (admin consent only), v2 access tokens, SPA redirect
+     * brk-multihub://{host} for the broker, and admin consent for all users.
+     *
+     * PATCH replaces `api` and `spa` as a whole: `api` is read and sent back complete, other
+     * scopes and pre-authorised apps stay. Like the web redirect, the SPA redirect is set to
+     * exactly this installation's, not merged. `web` and the Graph permissions are not touched.
+     *
+     * @param  string|null  $servicePrincipalId  of the enterprise app, looked up if unknown
+     * @param  (Closure(string): void)|null  $log  progress output
+     */
+    public function enableOutlookAddin(GraphClient $graph, string $appObjectId, ?string $servicePrincipalId, string $host, ?Closure $log = null): void
+    {
+        $this->log = $log ?? fn (string $line) => null;
+
+        // Right after creation the application may not be visible yet.
+        $app = $this->retryWhileReplicating(fn () => $graph->get("applications/{$appObjectId}", [
+            '$select' => 'id,appId,identifierUris,api',
+        ]));
+        $clientId = (string) $app['appId'];
+        $api = is_array($app['api'] ?? null) ? $app['api'] : [];
+
+        ($this->log)('Outlook-Sidebar: Scope «'.AddinTokenValidator::SCOPE."» unter api://{$clientId} freigeben");
+
+        $graph->patch("applications/{$app['id']}", [
+            'identifierUris' => array_values(array_unique([...($app['identifierUris'] ?? []), "api://{$clientId}"])),
+            'api' => [
+                ...$api,
+                'requestedAccessTokenVersion' => 2,
+                'oauth2PermissionScopes' => $this->addinScopes($api['oauth2PermissionScopes'] ?? []),
+            ],
+            'spa' => ['redirectUris' => ["brk-multihub://{$host}"]],
+        ]);
+
+        $spId = $servicePrincipalId ?? $this->findServicePrincipal($graph, $clientId)['id']
+            ?? throw new RuntimeException('Die Enterprise-App fehlt. Zuerst: php artisan intake:install --force');
+
+        $this->ensureAddinConsent($graph, $spId);
+    }
+
+    /**
+     * Other scopes stay as they are. An existing access_as_user keeps its id: a scope cannot
+     * change its id, and removing one requires disabling it first.
+     *
+     * @param  mixed  $scopes  oauth2PermissionScopes as read from Graph
+     * @return list<array<string, mixed>>
+     */
+    private function addinScopes(mixed $scopes): array
+    {
+        $scopes = collect(is_array($scopes) ? $scopes : [])->filter(fn (mixed $scope): bool => is_array($scope));
+        $existing = $scopes->firstWhere('value', AddinTokenValidator::SCOPE);
+        $id = is_array($existing) && is_string($existing['id'] ?? null) ? $existing['id'] : self::ADDIN_SCOPE_ID;
+
+        return $scopes
+            ->reject(fn (array $scope): bool => ($scope['id'] ?? null) === $id)
+            ->push([
+                'id' => $id,
+                'value' => AddinTokenValidator::SCOPE,
+                'type' => 'Admin',
+                'isEnabled' => true,
+                'adminConsentDisplayName' => 'ClickUp-Intake aus Outlook verwenden',
+                'adminConsentDescription' => 'Die Outlook-Sidebar ruft ClickUp-Intake im Namen des angemeldeten Benutzers auf.',
+                'userConsentDisplayName' => 'ClickUp-Intake aus Outlook verwenden',
+                'userConsentDescription' => 'Die Outlook-Sidebar ruft ClickUp-Intake in deinem Namen auf.',
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Tenant-wide consent of the app for its own scope, so the sidebar signs in silently.
+     */
+    private function ensureAddinConsent(GraphClient $graph, string $spId): void
+    {
+        ($this->log)('Outlook-Sidebar: Admin-Zustimmung für alle Benutzer erteilen');
+
+        $existing = $graph->get('oauth2PermissionGrants', [
+            '$filter' => "clientId eq '{$spId}' and consentType eq 'AllPrincipals' and resourceId eq '{$spId}'",
+        ])['value'][0] ?? null;
+
+        if ($existing !== null) {
+            $scopes = array_filter(explode(' ', (string) ($existing['scope'] ?? '')));
+
+            if (! in_array(AddinTokenValidator::SCOPE, $scopes, true)) {
+                $graph->patch("oauth2PermissionGrants/{$existing['id']}", ['scope' => implode(' ', [...$scopes, AddinTokenValidator::SCOPE])]);
+            }
+
+            return;
+        }
+
+        // The new scope may need a moment until a grant can refer to it.
+        $this->retryWhileReplicating(fn () => $graph->post('oauth2PermissionGrants', [
+            'clientId' => $spId,
+            'consentType' => 'AllPrincipals',
+            'resourceId' => $spId,
+            'scope' => AddinTokenValidator::SCOPE,
+        ]));
     }
 
     /**

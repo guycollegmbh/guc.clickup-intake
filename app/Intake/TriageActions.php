@@ -195,7 +195,16 @@ class TriageActions
                 return TriageResult::Busy;
             }
 
-            $listLabel = $this->clickUp->cachedLists($actor)[$listId] ?? null;
+            // Only lists and members the acting user was offered (triage page and sidebar). Read
+            // from the cache only, no ClickUp call while creating (E10). Without a cache there
+            // is nothing to compare, ClickUp itself refuses lists the user cannot see.
+            $options = $this->clickUp->cachedOptions($actor);
+
+            if ($options !== null && ! self::isOffered($options, $listId, $fields['assignees'] ?? [])) {
+                return TriageResult::InvalidSelection;
+            }
+
+            $listLabel = $options['lists'][$listId] ?? null;
             $started = DB::transaction(function () use ($item, $actor, $draft): bool {
                 if (! $this->transitions->startCreating($item, $actor, (bool) ($draft['add_comment'] ?? false))) {
                     return false;
@@ -342,6 +351,16 @@ class TriageActions
         }
 
         return $fields;
+    }
+
+    /**
+     * @param  array{lists: array<string, string>, members: array<int, string>}  $options
+     * @param  list<int>  $assignees
+     */
+    private static function isOffered(array $options, string $listId, array $assignees): bool
+    {
+        return array_key_exists($listId, $options['lists'])
+            && ($options['members'] === [] || array_diff($assignees, array_keys($options['members'])) === []);
     }
 
     /**

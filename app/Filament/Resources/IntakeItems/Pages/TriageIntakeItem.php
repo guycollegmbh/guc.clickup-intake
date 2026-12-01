@@ -360,9 +360,10 @@ class TriageIntakeItem extends ViewRecord
             TriageResult::Skipped => Notification::make()->title('Die Mail wurde inzwischen bearbeitet.')->warning()->send(),
             TriageResult::NotConnected => Notification::make()->title('Bitte zuerst ClickUp verbinden.')->warning()->send(),
             TriageResult::Busy => Notification::make()->title('ClickUp ist ausgelastet, bitte gleich erneut versuchen.')->warning()->send(),
+            TriageResult::InvalidSelection => Notification::make()->title(TriageResult::INVALID_SELECTION_MESSAGE)->warning()->send(),
         };
 
-        if (! in_array($result, [TriageResult::Failed, TriageResult::NotConnected, TriageResult::Busy], true)) {
+        if (! in_array($result, [TriageResult::Failed, TriageResult::NotConnected, TriageResult::Busy, TriageResult::InvalidSelection], true)) {
             $this->redirect(IntakeItemResource::getUrl('index'));
         }
     }
@@ -404,7 +405,7 @@ class TriageIntakeItem extends ViewRecord
      */
     private function clickUpReady(): bool
     {
-        return app(ClickUpApp::class)->isConfigured() && app(UserClickUp::class)->isConnected($this->currentUser());
+        return app(UserClickUp::class)->unavailableReason($this->currentUser()) === null;
     }
 
     /**
@@ -419,11 +420,8 @@ class TriageIntakeItem extends ViewRecord
             return $this->clickUpOptions;
         }
 
-        $clickUp = app(UserClickUp::class);
-        $actor = $this->currentUser();
-
         try {
-            $this->clickUpOptions = ['lists' => $clickUp->lists($actor), 'members' => $clickUp->members($actor)];
+            $this->clickUpOptions = app(UserClickUp::class)->options($this->currentUser());
             $this->clickUpError = null;
         } catch (Throwable) {
             $this->clickUpOptions = ['lists' => [], 'members' => []];

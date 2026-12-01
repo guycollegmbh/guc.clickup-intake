@@ -5,8 +5,11 @@
 // an entry fall back to the key, add them when a form starts using them.
 
 return [
+    'accepted' => 'Bitte bestätigen.',
     'array' => 'Die Auswahl ist ungültig.',
+    'boolean' => 'Der Wert ist ungültig.',
     'date' => 'Bitte ein gültiges Datum eingeben.',
+    'date_format' => 'Bitte ein gültiges Datum eingeben.',
     'email' => 'Bitte eine gültige E-Mail-Adresse eingeben.',
     'in' => 'Der gewählte Wert ist ungültig.',
     'integer' => 'Bitte eine ganze Zahl eingeben.',
