@@ -140,11 +140,15 @@ Eigener schlanker Service über `Http::`, Token aus `.env`:
 - Kein «Tasks in Multiple Lists».
 - Kein «an bestehenden Task anhängen».
 - Keine Shared Mailboxes.
-- Kein Outlook-Add-in (siehe Phase C).
+- Kein Outlook-Add-in (siehe Phase C, inzwischen ersetzt durch E12 in `docs/01-decisions.md`).
 
 ---
 
 # Phase C (optional, erst nach V1 im Betrieb): Outlook-Button
+
+> **Ersetzt durch E12** in `docs/01-decisions.md` (2026-12-01): Sidebar mit kompakter Triage und
+> Anmeldung per Nested App Authentication statt Button mit Dialog. Der folgende Text ist der
+> ursprüngliche Plan und gilt nicht mehr.
 
 Entscheid nach 2 bis 4 Wochen Betrieb. Nur bauen, wenn «Kategorie setzen, dann in die App wechseln» im Alltag wirklich stört.
 

@@ -10,8 +10,9 @@ Entscheid in `docs/01-decisions.md`, nicht nur eine Änderung im Code.
   Mail per Graph `forward` an `INTAKE_SUPPORT_ADDRESS`.
 - **R2 Keine KI in V1.** Vorbelegungen (List, Assignees) ausschliesslich über `intake_rules` und den
   User. Kein LLM-Aufruf, kein Klassifikator.
-- **R3 Nicht in V1:** Tasks in mehreren Lists, an bestehenden Task anhängen, Shared Mailboxes,
-  Outlook-Add-in (Phase C).
+- **R3 Nicht in V1:** Tasks in mehreren Lists, an bestehenden Task anhängen, Shared Mailboxes.
+  Outlook nur als Sidebar nach E12 (Lesemodus, kompakte Triage). Keine Businesslogik im Add-in,
+  kein weiteres Add-in (Verfassen, ereignisbasiert).
 
 ## Zugangspunkte
 
@@ -20,7 +21,8 @@ Entscheid in `docs/01-decisions.md`, nicht nur eine Änderung im Code.
   Graph-Client (mit dem Admin-Token). Token-Erneuerung je Dienst an genau einer Stelle. Kein `Http::` und kein SDK-Aufruf daneben. Retry, Backoff
   (`Retry-After` bei 429 und 503) und das ClickUp-Limit (100 Requests pro Minute pro Token) liegen
   ausschliesslich in diesen Clients.
-  OAuth-Endpunkte von Entra nur in `UserTokens`, Socialite und `Setup/DeviceCodeLogin`, ohne Retry.
+  OAuth-Endpunkte von Entra nur in `UserTokens`, Socialite und `Setup/DeviceCodeLogin`, die
+  Signaturschlüssel (JWKS) nur in `AddinTokenValidator` (E12). Alle ohne Retry.
 - **R5 Streamen statt laden.** Attachment-Inhalte von Graph werden gestreamt auf Disk geschrieben,
   nie komplett in den Speicher.
 
@@ -46,6 +48,9 @@ Entscheid in `docs/01-decisions.md`, nicht nur eine Änderung im Code.
 - **R11 Login nur Entra ID** (Socialite, nur GUYCOLLE-Tenant). Kein lokales Passwort. User über
   `entra_object_id`, nie über die E-Mail. Zugang steuert die Gruppenzuweisung der Enterprise-App. Kein «Angemeldet bleiben», die Sitzung
   endet nach `SESSION_LIFETIME` (8 Stunden).
+  Ausnahme Outlook-Sidebar (E12): Bearer-Token per Nested App Authentication, Scope
+  `access_as_user`, geprüft in `AddinTokenValidator`. User über `oid`, nur aktive. Keine Session und
+  keine Cookies. Die Dauer steuert Entra, nicht `SESSION_LIFETIME`.
 - **R11a Nur delegierte Microsoft-Berechtigungen** (E1). Graph-Aufrufe immer mit dem Token des
   betroffenen Users, nie Application Permissions. Ausnahme: der Setup-Assistent mit dem
   befristeten Admin-Token, der nicht gespeichert wird.
@@ -53,18 +58,21 @@ Entscheid in `docs/01-decisions.md`, nicht nur eine Änderung im Code.
 - **R11c Tokens und Secrets nur verschlüsselt** (`encrypted`-Cast, `settings`). Nie in Logs,
   Exceptions, Job-Payloads oder Fehlermeldungen. Parameter mit Tokens oder Secrets tragen
   `#[\SensitiveParameter]`. Logs nennen nur die Exception-Klasse, nie die Nachricht externer
-  Antworten.
+  Antworten. Das Bearer-Token der Sidebar wird nie gespeichert und nie geloggt, Ablehnungen nur mit
+  Grund.
 - **R12 Sichtbarkeit über Policies.** `member` sieht und bearbeitet nur eigene Items, `admin` alle.
   Resource «Regeln» nur `admin`. Gilt auch für Livewire-Methoden, Filament-Aktionen, Bulk-Aktionen
-  und die Route für Inline-Bilder und Anhänge.
+  und die Route für Inline-Bilder und Anhänge, ebenso für die API der Sidebar (`/api/outlook/*`).
 - **R13 Mail-HTML nur im sandboxed iframe** (`sandbox=""`, CSP ohne Script). Nie `{!! !!}` mit
-  Mail-Inhalt im Panel.
+  Mail-Inhalt im Panel. Die Sidebar zeigt Mail-Inhalte nur als Text (`textContent`), nie als HTML.
 - **R14 Weiterleiten** nur nach Bestätigungsdialog und nur an die konfigurierte Support-Adresse.
-  Keine frei eingebbare Empfängeradresse.
+  Keine frei eingebbare Empfängeradresse. In der Sidebar Bestätigung an Ort und Stelle, der Server
+  verlangt `confirmed`.
 
 ## Konventionen
 
 - **R15 Sprache:** UI Deutsch (Schweizer Hochdeutsch, ss statt ß, keine Gedankenstriche, keine
   Semikolons). Code, Kommentare, Commits, Branches Englisch. Conventional Commits.
-- **R16 Pakete:** nur die im Stack genannten. Jedes weitere Paket braucht Freigabe.
+- **R16 Pakete:** nur die im Stack genannten. Jedes weitere Paket braucht Freigabe. Freigegeben
+  zusätzlich: `firebase/php-jwt`, `@azure/msal-browser` (E12).
 - **R17 Wartbarkeit vor Eleganz.** Keine Abstraktion ohne zweiten Anwendungsfall.

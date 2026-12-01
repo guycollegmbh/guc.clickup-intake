@@ -4,7 +4,7 @@ Internes Tool der GUYCOLLE GmbH. Outlook-Mails mit der Kategorie «ClickUp» wer
 Graph in eine Triage-Queue geholt und dort zu ClickUp-Tasks.
 
 - Spezifikation: `docs/AGENT_PROMPT.md`
-- Entscheide: `docs/01-decisions.md` (E1 bis E11, gehen der Spezifikation vor)
+- Entscheide: `docs/01-decisions.md` (E1 bis E12, gehen der Spezifikation vor)
 - Harte Regeln: `.claude/rules/intake.md`
 - Arbeitsstand: `STATUS.md`
 
@@ -17,31 +17,40 @@ Redis (Queue, Cache) in Produktion, Pest, GitHub Actions.
   Farbe und Schrift im `AppPanelProvider`. Source Sans 3 selbst gehostet
   (`@fontsource-variable/source-sans-3`), kein Google-Fonts-Aufruf.
 - Seiten ausserhalb des Panels (Login, Setup): `resources/css/app.css`, Blade.
+- Outlook-Sidebar (E12): `resources/css/outlook-addin.css`, `resources/js/outlook-addin/taskpane.js`.
+  Pakete dafür (freigegeben 2026-12-01): `firebase/php-jwt`, `@azure/msal-browser`.
 
 ## Struktur
 
 - `app/Microsoft/`: Entra-App (`MicrosoftApp`, Zugangsdaten nur aus `settings`, kein `.env`),
   Login (`MicrosoftLogin`), `GraphClient` (einziger Graph-Zugang, an ein Token gebunden,
   `stream()` für Anhänge), `UserTokens` (einzige Token-Erneuerung je User, `graphFor()`),
-  `OutlookCategories`, `Setup/` (Gerätecode, App-Registration).
+  `OutlookCategories`, `Setup/` (Gerätecode, App-Registration inkl. Outlook-Sidebar),
+  `AddinTokenValidator` (prüft das NAA-Token der Sidebar, JWKS des Tenants gecacht, E12).
 - `app/Intake/`: `MessageImporter` (Import und Dedupe nach E7 und E8), `MailboxPoller`,
   `ItemTransitions` (einzige Stelle für Statuswechsel, bedingte Updates), `AttachmentStore`
   (einzige Stelle für Anhang-Dateien, `intake/{item}/{id}` auf Disk `local`), `Retention`,
   `TriageActions` (Task erstellen, erneut hochladen, Verwerfen, Weiterleiten, prüft die Policy
   selbst, Sperre je Item), `TaskUploads` (Anhänge und Kommentar nach ClickUp), `RuleMatcher`,
-  `TaskName`, `MailMarkdown` mit `SafeLinkConverter`.
+  `TaskName`, `MailMarkdown` mit `SafeLinkConverter`, `OutlookSidebar` (Mail per REST-ID,
+  Öffnen nur lesend mit Vorschau, Import erst bei einer Aktion, Aktionen über `TriageActions`).
 - `app/Jobs/`: `PollMailbox` (eindeutig je User), `SetupOutlookCategories` (nach Login),
   `SyncOutlookCategory` (eindeutig je Item, nach Bulk-Verwerfen), `UploadTaskAttachments`
   (eindeutig je Item). Payload nur IDs.
 - Commands: `intake:poll` (jede Minute, macht hängende `creating` zu `failed`),
   `intake:prune` (täglich), `intake:orphans`,
-  `intake:setup-categories {upn?}`.
+  `intake:setup-categories {upn?}`, `intake:addin-manifest` (Manifest der Sidebar).
 - `app/Policies/`: Items (member eigene, admin alle, `process`, `forward`, `createTask`,
   `retryUpload`), Regeln und Benutzer (nur admin).
 - `app/Filament/Resources/`: «Eingang» (Triage-Seite `TriageIntakeItem`), «Regeln», «Benutzer».
   `app/Filament/Pages/ClickUpSettings.php`: Admin-Seite «ClickUp».
 - `app/Http/Controllers/MailContentController.php`: Original-HTML, Inline-Bilder (signiert),
   Downloads. Mail-HTML nur dort, nie im Panel. `ClickUpConnectionController`: OAuth je User.
+- Outlook-Sidebar (E12): `routes/outlook.php` ausserhalb der Web-Gruppe (keine Session).
+  `OutlookAddinController` liefert `/outlook-addin/taskpane.html` (Blade, Vite-Entry
+  `resources/js/outlook-addin/taskpane.js`, Icons in `public/outlook-addin/`).
+  `/api/outlook/*` mit `AuthenticateOutlookAddin` (Bearer, User über `oid`) und
+  `OutlookSidebarController`.
 - `app/Users/UserAdministration.php`: Rolle, Deaktivieren, Aktivieren.
 - `app/ClickUp/`: `ClickUpClient` (einziger ClickUp-Zugang, an ein User-Token gebunden,
   Rate-Limit je Token im Cache), `UserClickUp` (Token je User an genau einer Stelle, Verbinden,
@@ -58,13 +67,16 @@ Redis (Queue, Cache) in Produktion, Pest, GitHub Actions.
 - Kein «Angemeldet bleiben», Sitzung 8 Stunden (`SESSION_LIFETIME=480`).
 - Hinter Caddy: `trustProxies` für `127.0.0.1` in `bootstrap/app.php`.
 - Notweg: `php artisan intake:make-admin {email}` oder `--oid=`, bricht bei Mehrdeutigkeit ab.
+- Outlook-Sidebar: Token per Nested App Authentication (MSAL) für `api://{clientId}/access_as_user`,
+  geprüft in `AddinTokenValidator`. Graph und ClickUp weiter mit den gespeicherten Tokens des Users.
 
 ## Einrichtung Microsoft 365
 
 `php artisan intake:install`: ein M365-Admin meldet sich per Gerätecode an, der Befehl legt
 App-Registration, Enterprise-App (Zuweisung erforderlich) und Admin-Zustimmung an, speichert alles
 verschlüsselt in `settings` und macht den Admin zum ersten App-Admin. Danach Gruppe im
-Entra-Portal zuweisen. `--renew-secret`, `--manual`, `--force`. Rücksprung-Adresse aus `APP_URL`.
+Entra-Portal zuweisen. `--renew-secret`, `--manual`, `--force`, `--outlook-addin` (nur die
+Sidebar auf der bestehenden Registration). Rücksprung-Adresse aus `APP_URL`.
 
 ## Lokal
 

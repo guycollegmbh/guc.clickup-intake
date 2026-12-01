@@ -1,0 +1,378 @@
+/*
+ * Outlook sidebar (E12). Same look as the app: Source Sans 3 (self-hosted, imported in
+ * taskpane.js), radius 0, no shadows, primary #00AEEF, gray zinc. Dark mode follows the system
+ * or the Office theme (class "dark" / "light" on <html>).
+ */
+:root {
+    color-scheme: light dark;
+    --bg: #ffffff;
+    --surface: #fafafa;
+    --text: #18181b;
+    --muted: #71717a;
+    --border: #d4d4d8;
+    --primary: #0089c2;
+    --primary-hover: #006f9e;
+    --primary-text: #ffffff;
+    --focus: #00aeef;
+    --info-bg: #f0f9ff;
+    --info-border: #7dd3fc;
+    --success-bg: #f0fdf4;
+    --success-border: #86efac;
+    --danger-bg: #fef2f2;
+    --danger-border: #fca5a5;
+    --danger-text: #b91c1c;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not(.light) {
+        --bg: #18181b;
+        --surface: #27272a;
+        --text: #f4f4f5;
+        --muted: #a1a1aa;
+        --border: #3f3f46;
+        --primary: #00aeef;
+        --primary-hover: #33bef2;
+        --primary-text: #18181b;
+        --info-bg: #0c2a3a;
+        --info-border: #0369a1;
+        --success-bg: #0f2a1a;
+        --success-border: #15803d;
+        --danger-bg: #3a1414;
+        --danger-border: #b91c1c;
+        --danger-text: #fca5a5;
+    }
+}
+
+:root.light {
+    color-scheme: light;
+}
+
+:root.dark {
+    color-scheme: dark;
+    --bg: #18181b;
+    --surface: #27272a;
+    --text: #f4f4f5;
+    --muted: #a1a1aa;
+    --border: #3f3f46;
+    --primary: #00aeef;
+    --primary-hover: #33bef2;
+    --primary-text: #18181b;
+    --info-bg: #0c2a3a;
+    --info-border: #0369a1;
+    --success-bg: #0f2a1a;
+    --success-border: #15803d;
+    --danger-bg: #3a1414;
+    --danger-border: #b91c1c;
+    --danger-text: #fca5a5;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+html,
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Source Sans 3 Variable', ui-sans-serif, system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.4;
+}
+
+#app {
+    padding: 12px;
+    min-width: 0;
+    max-width: 640px;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    margin-bottom: 12px;
+}
+
+:root.dark .brand-logo {
+    filter: invert(1) hue-rotate(180deg);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not(.light) .brand-logo {
+        filter: invert(1) hue-rotate(180deg);
+    }
+}
+
+p {
+    margin: 0 0 8px;
+}
+
+.muted {
+    color: var(--muted);
+}
+
+.small {
+    font-size: 13px;
+}
+
+.mail {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 10px;
+    margin-bottom: 12px;
+}
+
+.mail-subject {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.mail .muted {
+    overflow-wrap: anywhere;
+    margin: 0;
+}
+
+.mail-top {
+    margin-bottom: 6px;
+}
+
+.badge {
+    display: inline-block;
+    padding: 1px 8px;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+}
+
+.badge-pending,
+.badge-creating {
+    border-color: var(--info-border);
+    background: var(--info-bg);
+}
+
+.badge-created,
+.badge-forwarded {
+    border-color: var(--success-border);
+    background: var(--success-bg);
+}
+
+.badge-failed {
+    border-color: var(--danger-border);
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
+.section-title {
+    font-size: 16px;
+    margin: 0 0 8px;
+}
+
+.form,
+.actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.actions {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-weight: 600;
+    font-size: 14px;
+    padding: 0;
+}
+
+.row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+@media (max-width: 300px) {
+    .row {
+        grid-template-columns: 1fr;
+    }
+}
+
+input[type='text'],
+input[type='search'],
+input[type='date'],
+select {
+    width: 100%;
+    font: inherit;
+    font-weight: 400;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 6px 8px;
+    min-height: 34px;
+}
+
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+a:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+}
+
+.picker {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.choices {
+    max-height: 168px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    padding: 4px 8px;
+}
+
+.check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 3px 0;
+    font-weight: 400;
+}
+
+.check[hidden] {
+    display: none;
+}
+
+.check > span {
+    flex: 1;
+    min-width: 0;
+}
+
+.check input {
+    flex: none;
+    margin-top: 3px;
+    accent-color: var(--primary);
+}
+
+.check .name {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.check .small {
+    display: block;
+}
+
+.shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.button {
+    font: inherit;
+    font-weight: 600;
+    padding: 7px 12px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    width: 100%;
+}
+
+.button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.button-primary {
+    background: var(--primary);
+    color: var(--primary-text);
+}
+
+.button-primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+}
+
+.button-secondary {
+    background: var(--bg);
+    color: var(--text);
+    border-color: var(--border);
+}
+
+.button-secondary:hover:not(:disabled) {
+    background: var(--surface);
+}
+
+.button-row {
+    display: flex;
+    gap: 8px;
+}
+
+.confirm-box {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 10px;
+}
+
+.link,
+.link-button {
+    color: var(--primary);
+    font: inherit;
+    font-size: 14px;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    text-align: left;
+    text-decoration: underline;
+}
+
+.notice {
+    border: 1px solid var(--info-border);
+    background: var(--info-bg);
+    padding: 8px 10px;
+    margin-bottom: 10px;
+}
+
+.notice p {
+    margin: 0;
+}
+
+.notice .link {
+    display: inline-block;
+    margin-top: 4px;
+}
+
+.notice-success {
+    border-color: var(--success-border);
+    background: var(--success-bg);
+}
+
+.notice-danger {
+    border-color: var(--danger-border);
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
+.footer {
+    margin-top: 4px;
+}

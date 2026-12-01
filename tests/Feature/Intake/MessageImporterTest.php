@@ -4,6 +4,7 @@ use App\Enums\AttachmentType;
 use App\Enums\IntakeStatus;
 use App\Intake\AttachmentStore;
 use App\Intake\ItemTransitions;
+use App\Intake\MailboxPoller;
 use App\Intake\MessageImporter;
 use App\Microsoft\UserTokens;
 use App\Models\IntakeAttachment;
@@ -11,6 +12,7 @@ use App\Models\IntakeItem;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
@@ -336,7 +338,8 @@ describe('dedupe table (E7, E8)', function () {
 
     it('re-imports an aborted import cleanly without duplicate rows or files', function () {
         $user = User::factory()->connected()->create();
-        $item = existingItem($user, ['imported_at' => null, 'subject' => 'alt']);
+        // Aborted imports are failed by failAbortedImports() first, then imported again.
+        $item = existingItem($user, ['imported_at' => null, 'subject' => 'alt', 'status' => IntakeStatus::Failed, 'error' => MailboxPoller::ABORTED_IMPORT_ERROR]);
         $old = app(AttachmentStore::class)->store($item, [
             'graph_attachment_id' => 'att-1',
             'name' => 'offerte.pdf',
@@ -361,6 +364,38 @@ describe('dedupe table (E7, E8)', function () {
             ->and(storedContent($attachments[0]))->toBe('neu')
             ->and(Storage::disk('local')->exists(AttachmentStore::pathFor($old)))->toBeFalse()
             ->and(app(AttachmentStore::class)->orphans())->toBe([]);
+    });
+
+    it('leaves an import in progress alone, from the poll and from the sidebar', function () {
+        $user = User::factory()->connected()->create();
+        $item = existingItem($user, ['imported_at' => null, 'status' => IntakeStatus::Pending]);
+        $row = app(AttachmentStore::class)->store($item, ['graph_attachment_id' => 'att-poll', 'name' => 'poll.pdf', 'size' => 1], attachmentContent('x'));
+        Http::fake();
+
+        importSummary($user, FakeGraph::summary('msg-1'), now());
+        importSummary($user, FakeGraph::summary('msg-1'));
+
+        expect($item->fresh()->imported_at)->toBeNull()
+            ->and($item->fresh()->status)->toBe(IntakeStatus::Pending)
+            ->and(IntakeAttachment::whereKey($row->id)->exists())->toBeTrue()
+            ->and(Storage::disk('local')->exists(AttachmentStore::pathFor($row)))->toBeTrue();
+        Http::assertNothingSent();
+    });
+
+    it('does not import again while another process holds the import lock', function () {
+        $user = User::factory()->connected()->create();
+        $item = existingItem($user, ['imported_at' => null, 'status' => IntakeStatus::Failed, 'error' => 'Import fehlgeschlagen.']);
+        $row = app(AttachmentStore::class)->store($item, ['graph_attachment_id' => 'att-1', 'name' => 'alt.pdf', 'size' => 1], attachmentContent('x'));
+        Http::fake();
+        $lock = Cache::lock(MessageImporter::importLockName($item->id), 60);
+        $lock->get();
+
+        importSummary($user, FakeGraph::summary('msg-1'), now());
+
+        $lock->release();
+        expect($item->fresh()->status)->toBe(IntakeStatus::Failed)
+            ->and(Storage::disk('local')->exists(AttachmentStore::pathFor($row)))->toBeTrue();
+        Http::assertNothingSent();
     });
 
     it('repeats a failed import once the wait is over', function () {
@@ -531,6 +566,21 @@ describe('dedupe table (E7, E8)', function () {
 
         Http::assertSent(fn (Request $r): bool => $r->method() === 'PATCH' && $r['categories'] === ['Rot']);
         expect($item->fresh()->status)->toBe(IntakeStatus::Discarded);
+    });
+
+    it('never reopens a discarded item for a mail opened in the Outlook sidebar (no listing time)', function () {
+        $user = User::factory()->connected()->create();
+        $item = existingItem($user, [
+            'status' => IntakeStatus::Discarded,
+            'processed_at' => now()->subDay(),
+            'outlook_category_synced_at' => now()->subDay(),
+        ]);
+        Http::fake();
+
+        importSummary($user, FakeGraph::summary('msg-1'));
+
+        expect($item->fresh()->status)->toBe(IntakeStatus::Discarded);
+        Http::assertNothingSent();
     });
 
     it('leaves the item alone otherwise', function (array $attributes) {

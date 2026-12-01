@@ -10,6 +10,7 @@ use App\Models\IntakeItem;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
@@ -17,8 +18,8 @@ use Throwable;
 /**
  * Imports one Graph message of a user's mailbox into an intake item (step 3, E6, E7, E8).
  *
- * Input is a message summary (SUMMARY_SELECT) from the poll or, later, from an ad-hoc import
- * (Phase C), which is why import() returns the item. Dedupe key is internetMessageId per user
+ * Input is a message summary (SUMMARY_SELECT) from the poll, or a single mail the Outlook
+ * sidebar imports for an action (OutlookSidebar, E12), which is why import() returns the item. Dedupe key is internetMessageId per user
  * (R7). A different mail with the same Message-ID (other id and other received time or sender)
  * gets its own item with the key "{internetMessageId}#{id}". Without internetMessageId the key
  * is "graph:{id}". The id is the immutable Graph id (Prefer IdType="ImmutableId").
@@ -47,7 +48,10 @@ class MessageImporter
 
     private const PREFER_HTML_BODY = 'outlook.body-content-type="html"';
 
-    private const MAX_ATTACHMENT_PAGES = 20;
+    public const MAX_ATTACHMENT_PAGES = 20;
+
+    /** Longer than the poll job may run (PollMailbox, 300 s). */
+    private const IMPORT_LOCK_SECONDS = 330;
 
     public function __construct(
         private AttachmentStore $store,
@@ -58,8 +62,10 @@ class MessageImporter
      * Applies the dedupe table (E7, E8) and returns the item the mail belongs to.
      *
      * @param  array<string, mixed>  $summary  Graph message with at least SUMMARY_SELECT
-     * @param  CarbonInterface|null  $listedAt  when the summary was read from Graph: a discarded
-     *                                          item synced after that is not reopened
+     * @param  CarbonInterface|null  $listedAt  when the summary was read from the list of marked
+     *                                          mails: a discarded item synced after that is not
+     *                                          reopened. Null (sidebar): the mail is not known to be
+     *                                          marked, a discarded item is never reopened.
      */
     public function import(User $user, GraphClient $graph, array $summary, ?CarbonInterface $listedAt = null): IntakeItem
     {
@@ -80,16 +86,22 @@ class MessageImporter
             ]);
             $item->user()->associate($user);
             $item->save();
-            $this->importContent($item, $graph, clear: false);
+            $this->withImportLock($item, fn () => $this->importContent($item, $graph, clear: false));
 
             return $item;
         }
 
-        // Import not complete (aborted or failed): again once the wait is over.
+        // Import not complete. Pending: an import is running (poll or sidebar), it is left
+        // alone, failAbortedImports() fails it if it hangs. Failed: again once the wait is over,
+        // under the import lock, after a conditional claim (only one process wins).
         if ($item->imported_at === null && $item->status->isProcessable()) {
-            if (($item->next_import_at === null || ! $item->next_import_at->isFuture())
-                && $this->transitions->claimForImport($item)) {
-                $this->importContent($item, $graph, clear: true);
+            if ($item->status === IntakeStatus::Failed
+                && ($item->next_import_at === null || ! $item->next_import_at->isFuture())) {
+                $this->withImportLock($item, function () use ($item, $graph): void {
+                    if ($this->transitions->claimForImport($item)) {
+                        $this->importContent($item, $graph, clear: true);
+                    }
+                });
             }
 
             return $item;
@@ -105,11 +117,47 @@ class MessageImporter
             // A copy of the same mail: give it the category, keep the item as it is.
             $this->transitions->alignCopy($item, $graphId);
         } elseif ($item->status === IntakeStatus::Discarded
-            && ($listedAt === null || $item->outlook_category_synced_at->lessThan($listedAt))) {
+            && $listedAt !== null && $item->outlook_category_synced_at->lessThan($listedAt)) {
             $this->transitions->backToPending($item);
         }
 
         return $item;
+    }
+
+    /**
+     * The item this mail already has (dedupe E7, E8), without importing or changing anything.
+     *
+     * @param  array<string, mixed>  $summary  Graph message with at least SUMMARY_SELECT
+     */
+    public function existing(User $user, array $summary): ?IntakeItem
+    {
+        return $this->resolve($user, $summary)[1];
+    }
+
+    /**
+     * Lock per item around loading body and attachments, shared by poll and sidebar. If another
+     * process holds it, nothing is done here.
+     *
+     * @param  callable(): void  $import
+     */
+    private function withImportLock(IntakeItem $item, callable $import): void
+    {
+        $lock = Cache::lock(self::importLockName($item->id), self::IMPORT_LOCK_SECONDS);
+
+        if (! $lock->get()) {
+            return;
+        }
+
+        try {
+            $import();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    public static function importLockName(int $itemId): string
+    {
+        return 'intake:import:'.$itemId;
     }
 
     /**

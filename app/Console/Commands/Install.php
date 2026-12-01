@@ -28,10 +28,14 @@ use Throwable;
  * registration, the enterprise app with «assignment required», the tenant-wide consent for the
  * delegated scopes and a client secret, stores everything encrypted in `settings` and makes the
  * admin the first app admin (by object id, never by e-mail).
+ *
+ * The Outlook sidebar (E12) is part of the setup. --outlook-addin adds only that to an
+ * installation set up before.
  */
 #[Signature('intake:install
     {--renew-secret : Replace the client secret and set this installation\'s redirect URI}
     {--manual : Enter tenant id, client id and secret of a manually created app registration}
+    {--outlook-addin : Only add the Outlook sidebar (scope, SPA redirect, consent) to the existing registration}
     {--force : Run the setup although the app is already configured}')]
 #[Description('Connect the app to Microsoft 365 (setup assistant)')]
 class Install extends Command
@@ -42,6 +46,7 @@ class Install extends Command
             return match (true) {
                 (bool) $this->option('manual') => $this->manual($app),
                 (bool) $this->option('renew-secret') => $this->renewSecret($app, $deviceCode, $registrar),
+                (bool) $this->option('outlook-addin') => $this->outlookAddin($app, $deviceCode, $registrar),
                 default => $this->install($app, $deviceCode, $registrar),
             };
         } catch (RuntimeException|ConnectionException $e) {
@@ -104,6 +109,7 @@ class Install extends Command
 
         $app->store($registration);
         $this->removeOtherSecrets($registrar, $graph, $registration->clientId, $registration->secretKeyId);
+        $this->enableOutlookAddin($registrar, $graph, $registration->appObjectId, $registration->servicePrincipalId);
 
         $firstAdmin = $this->makeFirstAdmin($admin);
 
@@ -153,6 +159,66 @@ class Install extends Command
         $this->removeOtherSecrets($registrar, $graph, $clientId, $secret['keyId']);
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Adds the Outlook sidebar to the registration this installation created (found by the
+     * stored object id, never by name).
+     */
+    private function outlookAddin(MicrosoftApp $app, DeviceCodeLogin $deviceCode, AppRegistrar $registrar): int
+    {
+        $appObjectId = $app->appObjectId();
+
+        if (! $app->isConfigured() || blank($appObjectId)) {
+            $this->error('Die App ist noch nicht mit Microsoft 365 verbunden oder wurde von Hand eingerichtet. Zuerst: php artisan intake:install');
+
+            return self::FAILURE;
+        }
+
+        $this->checkRedirectUri($app->redirectUri());
+        $this->info('Outlook-Sidebar in der App-Registration einrichten');
+        $admin = $this->signInAdmin($deviceCode);
+
+        if ($admin->tenantId !== $app->tenantId()) {
+            throw new RuntimeException('Das Admin-Konto gehört zu einem anderen Tenant als die App.');
+        }
+
+        $registrar->enableOutlookAddin(
+            new GraphClient($admin->accessToken),
+            $appObjectId,
+            $app->servicePrincipalId(),
+            self::addinHost(),
+            fn (string $line) => $this->line("  · {$line}"),
+        );
+
+        $this->info('Fertig. Nächster Schritt: php artisan intake:addin-manifest');
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Part of the full setup. A failure does not undo the registration, the step can be
+     * repeated on its own.
+     */
+    private function enableOutlookAddin(AppRegistrar $registrar, GraphClient $graph, string $appObjectId, string $servicePrincipalId): void
+    {
+        try {
+            $registrar->enableOutlookAddin($graph, $appObjectId, $servicePrincipalId, self::addinHost(), fn (string $line) => $this->line("  · {$line}"));
+        } catch (GraphException $e) {
+            $this->warn('Die Outlook-Sidebar konnte nicht eingerichtet werden ('.$e->status.'). Später: php artisan intake:install --outlook-addin');
+        }
+    }
+
+    /**
+     * Host (with port, if any) of APP_URL, for the redirect brk-multihub://{host} (E12).
+     */
+    public static function addinHost(): string
+    {
+        $url = (string) config('app.url');
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        $port = parse_url($url, PHP_URL_PORT);
+
+        return $port === null ? $host : "{$host}:{$port}";
     }
 
     /**

@@ -24,6 +24,39 @@ class UserClickUp
 
     public function __construct(private ClickUpApp $app) {}
 
+    public const NOT_CONFIGURED = 'not_configured';
+
+    public const NOT_CONNECTED = 'not_connected';
+
+    /**
+     * Why the user cannot create tasks (NOT_CONFIGURED: no OAuth app or workspace yet,
+     * NOT_CONNECTED: no working connection of the user), null if ready. Triage page and Outlook
+     * sidebar both ask here.
+     */
+    public function unavailableReason(User $user): ?string
+    {
+        return match (true) {
+            ! $this->app->isConfigured() => self::NOT_CONFIGURED,
+            ! $this->isConnected($user) => self::NOT_CONNECTED,
+            default => null,
+        };
+    }
+
+    /**
+     * Lists and members the user can choose from (both cached). Throws ClickUpNotConnected or
+     * ClickUpException if they cannot be loaded.
+     *
+     * @return array{lists: array<string, string>, members: array<int, string>}
+     */
+    public function options(User $user, bool $reload = false): array
+    {
+        if ($reload) {
+            $this->forget($user);
+        }
+
+        return ['lists' => $this->lists($user), 'members' => $this->members($user)];
+    }
+
     public function isConnected(User $user): bool
     {
         return $user->active
@@ -127,16 +160,26 @@ class UserClickUp
     }
 
     /**
-     * Lists from the cache only, never loaded from ClickUp (empty if not cached).
+     * Lists and members from the cache only, never loaded from ClickUp. Null if the lists are
+     * not cached.
      *
-     * @return array<string, string>
+     * @return array{lists: array<string, string>, members: array<int, string>}|null
      */
-    public function cachedLists(User $user): array
+    public function cachedOptions(User $user): ?array
     {
         $teamId = $this->app->teamId();
         $lists = $teamId === null ? null : Cache::get(self::cacheKey('lists', $user, $teamId));
 
-        return is_array($lists) ? array_column($lists, 'label', 'id') : [];
+        if (! is_array($lists)) {
+            return null;
+        }
+
+        $members = Cache::get(self::cacheKey('members', $user, (string) $teamId));
+
+        return [
+            'lists' => array_column($lists, 'label', 'id'),
+            'members' => is_array($members) ? array_column($members, 'name', 'id') : [],
+        ];
     }
 
     /**

@@ -374,6 +374,88 @@ verworfen: deutlich mehr Aufbau und Betrieb für wenig Gewinn.
 
 ---
 
+## E12: Outlook-Add-in als Sidebar (2026-12-01, ersetzt Phase C der Spezifikation)
+
+Auf Wunsch des Inhabers nach vier Wochen Betrieb. Statt eines Buttons, der die Triage-Seite in
+einem Dialog öffnet, gibt es eine **Sidebar (Taskpane) «ClickUp-Intake»** in Outlook. Sie ist eine
+kompakte Triage für die geöffnete Mail. Der Kategorie-Weg bleibt unverändert bestehen.
+
+### Umfang
+
+- Felder wie in der Triage: Taskname (Vorschlag aus dem Betreff, änderbar), List (gruppiert nach
+  Space), Zuständige, Fälligkeit, Priorität (1 bis 4, im Wunsch des Inhabers «Dringlichkeit»,
+  in der UI wie in der Triage «Priorität»), Anhänge zur Auswahl, Kommentar mit
+  Mail-Inhalt wie in der Triage. Vorbelegung über `TriageActions::taskDefaults` (Regeln, letzte
+  List), keine eigene Logik im Add-in.
+- Aktionen: «Task erstellen», «An Support weiterleiten» (mit Bestätigung, R14), «Verwerfen»,
+  Link «In App öffnen» auf die Triage-Seite. Ist das Item schon erledigt, zeigt die Sidebar den
+  Status und den Link zum Task.
+- Keine Businesslogik im Add-in. Alle Aktionen laufen über `TriageActions` mit Policy und Sperre.
+
+### Anmeldung: Nested App Authentication (NAA)
+
+Ein Formular in der Sidebar braucht eine Anmeldung. Ein Session-Cookie im iframe scheitert in
+Outlook Web unter Safari und Firefox (Third-Party-Cookies), Entra-Login lässt sich nicht einbetten.
+Darum:
+
+- Das Add-in holt mit MSAL (`createNestablePublicClientApplication`) still ein Access-Token für
+  die **bestehende** App-Registration, Scope `api://{clientId}/access_as_user`. Kein zweiter Login,
+  in Outlook Mac, Web, Windows und iOS.
+- Die App prüft das Token selbst: Signatur über die Schlüssel des Tenants (JWKS, gecacht),
+  `iss` des eigenen Tenants (v2), `aud` = Client-ID, `tid`, `scp` enthält `access_as_user`,
+  Ablauf. User über `oid` (`entra_object_id`), aktiv. Keine Laravel-Session, keine Cookies.
+- Das Token berechtigt nur gegenüber der App. Graph und ClickUp laufen wie bisher mit den
+  gespeicherten Tokens des Users (`UserTokens::graphFor`, `UserClickUp`), R11a und R11b gelten
+  unverändert. Ohne gültige Microsoft- oder ClickUp-Verbindung zeigt die Sidebar einen Hinweis mit
+  Link in die App.
+- Ausnahme zu R4: Das Abrufen der JWKS ist der vierte erlaubte Zugriff auf Entra-Endpunkte (neben
+  `UserTokens`, Socialite und `Setup/DeviceCodeLogin`), ohne Retry, in einer Klasse in
+  `app/Microsoft/`.
+- Pakete (R16, freigegeben am 2026-12-01): `firebase/php-jwt` direkt (war schon indirekt
+  installiert), `@azure/msal-browser` im Add-in. Office.js kommt vom Microsoft-CDN (Pflicht).
+
+### App-Registration
+
+`intake:install` ergänzt die bestehende Registration (gefunden über die gespeicherte Objekt-ID,
+E1): Application-ID-URI `api://{clientId}`, delegierter Scope `access_as_user` (nur Admin-Zustimmung
+nötig, Zustimmung für alle erteilt), `requestedAccessTokenVersion` 2, SPA-Rücksprung
+`brk-multihub://{Host aus APP_URL}` für NAA. Ein eigener Schalter führt nur diesen Schritt aus.
+
+### Mail ins Item
+
+Die Sidebar übergibt die REST-ID der Mail (`convertToRestId`, v2.0). Die App lädt die Mail mit dem
+Token des Users über den Graph-Client und importiert sie über `MessageImporter` mit Dedupe nach E7
+und E8. Eine schon vorhandene Mail (auch über die Kategorie) ergibt dasselbe Item. R10 gilt: Nach
+Erfolg setzt die App die Kategorie wie bisher.
+
+**Nachtrag 2026-12-01 (nach Review):** Öffnen der Sidebar liest nur. Ist die Mail schon im
+Eingang (Dedupe-Schlüssel E7, E8), zeigt die Sidebar das Item. Sonst zeigt sie eine Vorschau aus
+der Graph-Zusammenfassung und der Anhangliste (Name, Typ, Grösse, ohne Inhalt und ohne Body).
+Dabei entsteht keine Zeile und keine Datei. Importiert wird erst bei «Task erstellen» oder «An
+Support weiterleiten», im selben Request, danach die Aktion über `TriageActions`. Die
+Anhang-Auswahl der Sidebar läuft über die Graph-Attachment-ID und wird nach dem Import auf die
+Anhangzeilen dieses Items abgebildet. «Verwerfen» gibt es nur für Mails im Eingang. Gründe:
+Datenminimierung (kein Mail-Inhalt auf dem Server, nur weil jemand eine Mail angesehen hat), und
+der Eingang enthält nur bewusst übernommene Mails. Eine verworfene Mail, die in Outlook wieder
+«ClickUp» trägt, kommt beim Öffnen wie beim Abruf zurück in den Eingang.
+
+Import und Aktion bleiben synchron: «Task erstellen» ist nach E10 ohnehin synchron, und der Import
+läuft nur noch bei einer Aktion. Die Sidebar bricht nach 280 s ab (Server-Limit 300 s) und bittet,
+in der App zu prüfen, ob die Aktion ausgeführt wurde.
+
+### Auslieferung
+
+- Seite `/outlook-addin/taskpane.html` als Blade-Route der App (ohne Session), Skripte und Styles
+  aus dem Vite-Build unter `/build/` (Vanilla JS, kein Framework), Icons statisch unter
+  `/outlook-addin/`.
+- Manifest: Add-in-only XML (läuft auch auf iOS), erzeugt aus `APP_URL` per Befehl.
+  Verteilung über «Integrated Apps» im M365 Admin Center an die Gruppe der App.
+- Caddy: Für `/outlook-addin/*` entfällt `X-Frame-Options`. Die App sendet dort selbst eine
+  Content-Security-Policy mit `frame-ancestors` auf die Outlook-Domains. Die API unter
+  `/api/outlook/*` ist zustandslos, mit Rate-Limit je User.
+
+---
+
 ## Weitere Punkte aus Runde 1
 
 | # | Punkt | Stand |

@@ -7,6 +7,8 @@ namespace App\Intake;
  */
 enum TriageResult
 {
+    public const INVALID_SELECTION_MESSAGE = 'Die gewählte List oder Person ist nicht verfügbar. Bitte die ClickUp-Listen neu laden.';
+
     /** Status changed and the Outlook category follows it. */
     case Done;
 
@@ -27,4 +29,7 @@ enum TriageResult
 
     /** Nothing done: the ClickUp rate limit of the acting user is used up for the moment. */
     case Busy;
+
+    /** Nothing done: list or assignee are not among the acting user's options (or these could not be loaded). */
+    case InvalidSelection;
 }
