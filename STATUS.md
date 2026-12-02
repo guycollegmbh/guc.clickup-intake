@@ -433,6 +433,6 @@ Für Schritt 7 (`docs/02-setup.md`):
   Crawlen bewusst. Entfernung bei Google über die Search Console beim Inhaber.
 - PR #7 (Sidebar) deployt. `intake:install --outlook-addin` auf vps06 gelaufen (Scope
   `access_as_user`, Admin-Zustimmung). Caddy: `X-Frame-Options` nicht mehr für `/outlook-addin/*`,
-  Sicherung `/etc/caddy/Caddyfile.bak.20261201`. Manifest 1.0.0.0 (ohne Button, Namespace von VersionOverrides falsch), 1.0.1.0 korrigiert. Im M365 Admin Center
+  Sicherung `/etc/caddy/Caddyfile.bak.20261201`. Manifest 1.0.0.0 im M365 Admin Center
   hochgeladen und der Gruppe zugewiesen (Inhaber).
 - Offen: erster Test in echtem Outlook (Web, Mac, iPhone), siehe «Nicht geprüft» oben.
