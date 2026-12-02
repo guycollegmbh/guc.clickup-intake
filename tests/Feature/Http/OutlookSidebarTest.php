@@ -141,7 +141,7 @@ describe('page', function () {
 
         expect($response->headers->getCookies())->toBeEmpty()
             ->and($csp)->toContain("default-src 'self'")
-            ->and($scriptSrc[1])->toBe("'self' https://appsforoffice.microsoft.com")
+            ->and($scriptSrc[1])->toBe("'self' https://appsforoffice.microsoft.com https://ajax.aspnetcdn.com/ajax/3.5/")
             ->and($csp)->toContain("connect-src 'self' https://login.microsoftonline.com")
             ->and($csp)->toContain("img-src 'self' data:")
             ->and($csp)->not->toContain('unsafe-eval')
