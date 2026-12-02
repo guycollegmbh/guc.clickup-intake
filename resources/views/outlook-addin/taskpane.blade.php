@@ -5,8 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <title>ClickUp-Intake</title>
+    {{-- Collects early errors and CSP violations for the error message of the sidebar. --}}
+    <script src="{{ asset('outlook-addin/diagnostics.js') }}"></script>
     {{-- Office.js must come from the Microsoft CDN (E12). --}}
-    <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+    {{-- crossorigin: the CDN sends CORS headers, errors in Office.js then show their details. --}}
+    <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js" crossorigin="anonymous"></script>
     @vite(['resources/css/outlook-addin.css', 'resources/js/outlook-addin/taskpane.js'])
 </head>
 <body>

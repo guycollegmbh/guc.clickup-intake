@@ -122,8 +122,13 @@ function hostInfo() {
     }
 }
 
+// Errors and CSP violations seen while starting. They are only shown together with a failed
+// step, a harmless error in Office.js must not replace a working sidebar.
+// Filled by public/outlook-addin/diagnostics.js, which loads before Office.js.
+const problems = window.__intakeProblems ?? [];
+
 function failure(step, error = null) {
-    const lines = [`Schritt: ${step}`, errorDetail(error), hostInfo()].filter((line) => line !== '');
+    const lines = [`Schritt: ${step}`, errorDetail(error), hostInfo(), ...problems].filter((line) => line !== '');
 
     show(
         h(
@@ -136,9 +141,6 @@ function failure(step, error = null) {
 }
 
 const startupTimer = setTimeout(() => failure('Office.js startet nicht'), STARTUP_TIMEOUT_MS);
-
-window.addEventListener('error', (event) => failure('Unerwarteter Fehler', event.error ?? { message: event.message }));
-window.addEventListener('unhandledrejection', (event) => failure('Unerwarteter Fehler', event.reason));
 
 /* ---------- Theme ---------- */
 
