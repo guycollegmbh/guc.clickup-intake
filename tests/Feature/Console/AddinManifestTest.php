@@ -72,3 +72,17 @@ it('refuses an APP_URL without https', function () {
 
     expect(File::exists($this->manifestPath))->toBeFalse();
 });
+
+it('uses the official VersionOverrides namespaces, otherwise Outlook ignores the button', function () {
+    $this->artisan('intake:addin-manifest', ['--output' => $this->manifestPath])->assertSuccessful();
+
+    $dom = new DOMDocument;
+    $dom->load($this->manifestPath);
+    $outer = $dom->documentElement->getElementsByTagName('VersionOverrides')->item(0);
+    $inner = $outer->getElementsByTagName('VersionOverrides')->item(0);
+
+    expect($outer->namespaceURI)->toBe('http://schemas.microsoft.com/office/mailappversionoverrides/1.0')
+        ->and($outer->getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'type'))->toBe('VersionOverridesV1_0')
+        ->and($inner->namespaceURI)->toBe('http://schemas.microsoft.com/office/mailappversionoverrides/1.1')
+        ->and($inner->getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'type'))->toBe('VersionOverridesV1_1');
+});
