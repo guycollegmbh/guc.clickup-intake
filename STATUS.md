@@ -1,6 +1,6 @@
 # STATUS
 
-Stand 2026-11-03. **V1 in Produktion** auf vps06, `https://intake.guycolle.services` (erster Deploy 2026-11-03).
+Stand 2026-12-01. **V1 in Produktion** auf vps06, `https://intake.guycolle.services` (erster Deploy 2026-11-03).
 
 | Schritt | Inhalt | Stand |
 |---|---|---|
@@ -424,5 +424,15 @@ Für Schritt 7 (`docs/02-setup.md`):
   `frame-ancestors`, CSP mit den Host-Skripten von Office.js in Outlook, `itemId` auf iOS.
 - Vorschau: ein Bild mit cid-Verweis, das Graph nicht als inline meldet, steht in der Vorschau
   in der Anhangliste (ohne Body nicht erkennbar), nach dem Import gilt es als inline.
-- Offen: `.claude/rules/intake.md` R3 und R4 an E12 anpassen (Regeldatei, Änderung durch den
-  Inhaber).
+- Regeldatei nach E12 nachgeführt (R3, R4, R11, R11c, R12, R13, R14, R16, Freigabe Inhaber
+  2026-12-01).
+
+## Deploy 2026-12-01
+
+- `X-Robots-Tag: noindex` auf allen Antworten (Middleware `NoIndex`), `robots.txt` erlaubt das
+  Crawlen bewusst. Entfernung bei Google über die Search Console beim Inhaber.
+- PR #7 (Sidebar) deployt. `intake:install --outlook-addin` auf vps06 gelaufen (Scope
+  `access_as_user`, Admin-Zustimmung). Caddy: `X-Frame-Options` nicht mehr für `/outlook-addin/*`,
+  Sicherung `/etc/caddy/Caddyfile.bak.20261201`. Manifest 1.0.0.0 (ohne Button, Namespace von VersionOverrides falsch), 1.0.1.0 korrigiert. Im M365 Admin Center
+  hochgeladen und der Gruppe zugewiesen (Inhaber).
+- Offen: erster Test in echtem Outlook (Web, Mac, iPhone), siehe «Nicht geprüft» oben.

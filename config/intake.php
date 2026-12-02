@@ -42,7 +42,7 @@ return [
     'outlook_addin' => [
         // Raise it with every change of the manifest, the M365 Admin Center only takes a new
         // version.
-        'version' => '1.0.0.0',
+        'version' => '1.0.1.0',
 
         // Pages that may show the sidebar in a frame (Outlook on the web and the new Outlook).
         // Desktop and mobile clients show it outside of a frame.
