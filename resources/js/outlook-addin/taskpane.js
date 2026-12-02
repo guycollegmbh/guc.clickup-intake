@@ -22,6 +22,12 @@ let currentRestId = null;
 // server limit of 300 s.
 const REQUEST_TIMEOUT_MS = 280000;
 
+// Steps before the first API call must not hang silently (seen in Outlook for Mac). After these
+// limits the sidebar shows which step stopped and why.
+const STARTUP_TIMEOUT_MS = 15000;
+const SIGN_IN_TIMEOUT_MS = 20000;
+const POPUP_TIMEOUT_MS = 120000;
+
 /* ---------- DOM helpers (text only) ---------- */
 
 function h(tag, props = {}, ...children) {
@@ -75,6 +81,65 @@ function loading(text = 'Wird geladen …') {
     show(h('p', { class: 'muted', text }));
 }
 
+/* ---------- Diagnostics ---------- */
+
+class StepTimeout extends Error {
+    constructor(step) {
+        super(`Zeitlimit: ${step}`);
+        this.name = 'StepTimeout';
+    }
+}
+
+function withTimeout(promise, ms, step) {
+    let timer;
+
+    return Promise.race([
+        promise,
+        new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new StepTimeout(step)), ms);
+        }),
+    ]).finally(() => clearTimeout(timer));
+}
+
+// Error code, name and message only. MSAL and Office.js errors carry no token.
+function errorDetail(error) {
+    if (!error) {
+        return '';
+    }
+
+    const parts = [error.errorCode, error.name, error.message].filter((part) => typeof part === 'string' && part !== '');
+
+    return [...new Set(parts)].join(': ').slice(0, 300);
+}
+
+function hostInfo() {
+    try {
+        const diagnostics = Office.context?.diagnostics;
+
+        return diagnostics ? `${diagnostics.platform} ${diagnostics.version}` : '';
+    } catch {
+        return '';
+    }
+}
+
+function failure(step, error = null) {
+    const lines = [`Schritt: ${step}`, errorDetail(error), hostInfo()].filter((line) => line !== '');
+
+    show(
+        h(
+            'div',
+            { class: 'notice notice-danger', role: 'alert' },
+            h('p', { text: 'Die Sidebar konnte nicht geladen werden. Bitte die Sidebar schliessen und neu öffnen.' }),
+            ...lines.map((line) => h('p', { class: 'muted', text: line })),
+        ),
+    );
+}
+
+const startupTimer = setTimeout(() => failure('Office.js startet nicht'), STARTUP_TIMEOUT_MS);
+
+window.addEventListener('error', (event) => failure('Unerwarteter Fehler', event.error ?? { message: event.message }));
+window.addEventListener('unhandledrejection', (event) => failure('Unerwarteter Fehler', event.reason));
+
 /* ---------- Theme ---------- */
 
 function applyOfficeTheme() {
@@ -97,10 +162,11 @@ async function accessToken(forceRefresh = false) {
     const request = { scopes: [config.scope], forceRefresh };
 
     try {
-        return (await pca.acquireTokenSilent(request)).accessToken;
+        return (await withTimeout(pca.acquireTokenSilent(request), SIGN_IN_TIMEOUT_MS, 'Token still holen')).accessToken;
     } catch {
         // With NAA, Outlook itself shows the sign-in or consent if one is needed.
-        return (await pca.acquireTokenPopup({ scopes: [config.scope] })).accessToken;
+        return (await withTimeout(pca.acquireTokenPopup({ scopes: [config.scope] }), POPUP_TIMEOUT_MS, 'Anmeldung bei Microsoft'))
+            .accessToken;
     }
 }
 
@@ -109,8 +175,14 @@ async function api(method, path, body = null, retried = false) {
 
     try {
         token = await accessToken(retried);
-    } catch {
-        return { status: 0, ok: false, data: { message: 'Die Anmeldung bei Microsoft ist fehlgeschlagen. Bitte die Sidebar neu öffnen.' } };
+    } catch (error) {
+        const detail = [errorDetail(error), hostInfo()].filter((line) => line !== '').join(' · ');
+
+        return {
+            status: 0,
+            ok: false,
+            data: { message: `Die Anmeldung bei Microsoft ist fehlgeschlagen. Bitte die Sidebar neu öffnen.${detail ? ` (${detail})` : ''}` },
+        };
     }
 
     let response;
@@ -536,6 +608,8 @@ function showError(text) {
 /* ---------- Start ---------- */
 
 Office.onReady(async (info) => {
+    clearTimeout(startupTimer);
+
     if (info.host !== Office.HostType.Outlook) {
         show(notice('info', 'Diese Sidebar läuft nur in Outlook.'));
 
@@ -563,11 +637,15 @@ Office.onReady(async (info) => {
     }
 
     try {
-        pca = await createNestablePublicClientApplication({
-            auth: { clientId: config.clientId, authority: config.authority },
-        });
-    } catch {
-        show(notice('danger', 'Die Anmeldung bei Microsoft konnte nicht gestartet werden.'));
+        pca = await withTimeout(
+            createNestablePublicClientApplication({
+                auth: { clientId: config.clientId, authority: config.authority },
+            }),
+            SIGN_IN_TIMEOUT_MS,
+            'Anmeldung starten (NAA)',
+        );
+    } catch (error) {
+        failure('Anmeldung starten (NAA)', error);
 
         return;
     }
