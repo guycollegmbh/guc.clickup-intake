@@ -435,4 +435,9 @@ Für Schritt 7 (`docs/02-setup.md`):
   `access_as_user`, Admin-Zustimmung). Caddy: `X-Frame-Options` nicht mehr für `/outlook-addin/*`,
   Sicherung `/etc/caddy/Caddyfile.bak.20261201`. Manifest 1.0.0.0 im M365 Admin Center
   hochgeladen und der Gruppe zugewiesen (Inhaber).
-- Offen: erster Test in echtem Outlook (Web, Mac, iPhone), siehe «Nicht geprüft» oben.
+- 2026-12-02: Exchange kannte das zentral verteilte Add-in nach 19 Stunden noch nicht
+  (`Get-App -Mailbox`). Manifest von Microsoft geprüft («valid»). Test mit selbst installiertem
+  Manifest in Outlook Web: NAA-Anmeldung, Vorschau und «Task erstellen» funktionieren (`azp`
+  gleich Client-ID bestätigt). Selbst installierte Kopie entfernen, sobald die zentrale
+  Verteilung ankommt.
+- Offen: Mac-Outlook und iPhone, Ankunft der zentralen Verteilung.
