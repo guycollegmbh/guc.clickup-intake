@@ -440,4 +440,20 @@ Für Schritt 7 (`docs/02-setup.md`):
   Manifest in Outlook Web: NAA-Anmeldung, Vorschau und «Task erstellen» funktionieren (`azp`
   gleich Client-ID bestätigt). Selbst installierte Kopie entfernen, sobald die zentrale
   Verteilung ankommt.
-- Offen: Mac-Outlook und iPhone, Ankunft der zentralen Verteilung.
+- 2026-12-02: Outlook für Mac und iOS blieben beim Laden stehen. Die Sidebar zeigt jetzt bei
+  einem Fehler den Schritt, den Fehler und gesammelte CSP-Verstösse
+  (`public/outlook-addin/diagnostics.js` vor Office.js). Ursache: Office.js lädt dort
+  `https://ajax.aspnetcdn.com/ajax/3.5/MicrosoftAjax.js`, jetzt in `script-src` erlaubt (PR #12).
+  Danach laufen Mac und iPhone. Zentrale Verteilung auf dem iPhone angekommen.
+- Offen: selbst installierte Kopie in Outlook Web und Mac entfernen, sobald die zentrale
+  Verteilung dort ankommt (sonst doppelt im Apps-Menü).
+
+## Livewire-Upload nur mit Anmeldung (2026-12-29)
+
+- `config/livewire.php`: Die Upload-Route von Livewire verlangt eine Anmeldung am Panel
+  (`Authenticate`) und ist auf 20 Aufrufe pro Minute begrenzt. Die App hat kein Upload-Feld, der
+  Editor der Triage-Seite nimmt keine Dateien an.
+- Composer- und npm-Pakete aktualisiert, `composer audit` und `npm audit` ohne Meldung.
+- CI baut mit Node 24 (Server wird von Node 20 auf 24 umgestellt).
+- Offen nach dem Deploy: `php artisan route:list -v --path=livewire` muss bei `upload-file`
+  `Authenticate` zeigen.
