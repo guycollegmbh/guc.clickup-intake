@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# Brings main to production (intake.guycolle.services). Runs ON vps06 as guycolle, started by
+# .github/workflows/deploy.yml through guc-deploy-gate.
+#
+# The server runs its own copy (/usr/local/lib/guc/guc-deploy-clickup-intake). Changes here only
+# take effect after deploy/guc-deploy-install was run there again.
+#
+#   check    show what is open, change nothing
+#   deploy   build main, back up the database, switch over, migrate, verify
+#
+# The build runs in its own folder: if composer or npm fail, production is unchanged. Nothing is
+# discarded (no stash, no reset), modified files on the server stop the deploy.
+#
+# The repository is public and so are the workflow logs: only say() goes to GitHub, all other
+# output goes to storage/logs/deploy.log on the server.
+set -euo pipefail
+umask 0002   # the group clickupintake reads the code, Caddy reads public/
+
+app="${GUC_APP_DIR:-/var/www/clickup-intake}"
+user="${GUC_APP_USER:-clickupintake}"
+site="${GUC_SITE:-https://intake.guycolle.services}"
+build="${GUC_BUILD_DIR:-$HOME/.cache/guc-deploy/clickup-intake}"
+log="$app/storage/logs/deploy.log"
+phase=prepare
+
+# GitHub may be gone by now, the deploy goes on.
+say() { echo "$*"; echo "$*" 2>/dev/null >&3 || true; }
+artisan() { sudo -u "$user" php artisan "$@" </dev/null; }
+
+finish() {
+  local rc=$?
+  [ "$rc" != 0 ] || return 0
+  case "$phase" in
+    prepare) say "Abgebrochen (rc $rc). PROD ist unverändert." ;;
+    live)    say "Abgebrochen (rc $rc). PROD bleibt im Wartungsmodus, siehe docs/02-setup.md." ;;
+    verify)  say "Der neue Stand ist live, aber die Prüfung ist fehlgeschlagen." ;;
+  esac
+  say "Einzelheiten auf dem Server: storage/logs/deploy.log"
+}
+
+show_state() {
+  local modified uploads
+  say "PROD:   $(git log -1 --format='%h %cs %s')"
+  say "GitHub: $(git log -1 --format='%h %cs %s' origin/main)"
+  say "Commits nur auf GitHub: $(git rev-list --count HEAD..origin/main)"
+  say "Commits nur auf PROD: $(git rev-list --count origin/main..HEAD)"
+  modified="$(git status --porcelain --untracked-files=no)"
+  say "Geänderte Dateien auf PROD: $(grep -c . <<<"$modified" || true)"
+  # The app has no upload field, any file here was put there past it.
+  uploads="$(sudo find storage/app -type f -path '*livewire-tmp*')"
+  say "Dateien in livewire-tmp: $(grep -c . <<<"$uploads" || true)"
+  [ ! -f storage/framework/down ] || say "ACHTUNG: PROD ist im Wartungsmodus"
+  echo "-- PHP $(php -r 'echo PHP_VERSION;'), Node $(node -v)"
+  echo "-- modified:"; echo "$modified"
+  echo "-- livewire-tmp:"; echo "$uploads"
+  if ! git show origin/main:deploy/guc-deploy 2>/dev/null | cmp -s - "$0"; then
+    say "Hinweis: deploy/guc-deploy auf main weicht von der Kopie auf PROD ab (deploy/guc-deploy-install)."
+  fi
+}
+
+build_release() {
+  say "Bauen"
+  rm -rf "$build"; mkdir -p "$build"
+  git archive origin/main | tar -x -C "$build"
+  (
+    cd "$build"
+    composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist </dev/null
+    npm ci --no-audit --no-fund </dev/null
+    npm run build </dev/null
+  )
+  test -f "$build/vendor/autoload.php"
+  test -f "$build/public/build/manifest.json"
+  test -d "$build/public/js/filament"
+}
+
+switch_over() {
+  local backup dir
+  say "Umschalten"
+  echo "-- previous commit: $(git rev-parse HEAD)"
+  phase=live
+  sudo chgrp -R "$user" storage bootstrap/cache database
+  sudo chmod -R g+rwX storage bootstrap/cache database
+  # --render: the page works without Laravel while vendor is replaced. After an aborted deploy it
+  # is still there, and artisan may not run.
+  [ -f storage/framework/maintenance.php ] || artisan down --retry=30 --render=errors::503
+
+  backup="database/database.sqlite.pre-deploy-$(date +%Y%m%d-%H%M%S)"
+  echo "-- backup: $backup"
+  # shellcheck disable=SC2016  # $argv belongs to PHP
+  sudo -u "$user" php -r 'umask(0077); (new PDO("sqlite:".$argv[1]))->exec("VACUUM INTO ".(new PDO("sqlite::memory:"))->quote($argv[2]));' \
+    database/database.sqlite "$backup" </dev/null
+  test -s "$backup"
+  # Only the newest one stays, it holds mail contents (retention, R9).
+  find database -maxdepth 1 -name 'database.sqlite.pre-deploy-*' ! -name "${backup##*/}" -delete
+
+  git merge -q --ff-only origin/main
+  # Caches of the old release may name classes that no longer exist.
+  sudo rm -rf bootstrap/cache/*.php bootstrap/cache/filament
+  # filament:upgrade (composer) published the Filament assets into the build folder.
+  for dir in vendor public/build public/css/filament public/js/filament public/fonts/filament; do
+    [ -d "$build/$dir" ] || continue
+    mkdir -p "$dir"
+    rsync -rltE --checksum --delete "$build/$dir/" "$dir/"
+  done
+
+  artisan migrate --force
+  artisan optimize
+  artisan filament:optimize
+  sudo systemctl reload php8.4-fpm
+  artisan queue:restart
+  artisan up
+}
+
+verify() {
+  local expected url code failed=0
+  phase=verify
+  say "Prüfen"
+  while read -r expected url; do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$site$url" || true)"
+    say "$code $url (erwartet $expected)"
+    [ "$code" = "$expected" ] || failed=1
+  done <<'LIST'
+200 /up
+200 /login
+302 /
+200 /outlook-addin/taskpane.html
+LIST
+  # config/livewire.php: uploads need a signed-in user.
+  if artisan route:list -v --path=livewire | grep -A4 'upload-file' | grep -qF 'Filament\Http\Middleware\Authenticate'; then
+    say "ok  Livewire-Upload verlangt eine Anmeldung"
+  else
+    say "FEHLER: Livewire-Upload ohne Anmeldung"; failed=1
+  fi
+  return "$failed"
+}
+
+main() {
+  local mode="${1:-check}"
+  case "$mode" in check|deploy) ;; *) echo "Unbekannter Modus: $mode" >&2; exit 2 ;; esac
+
+  exec 9>"${GUC_LOCK:-/tmp/guc-deploy-clickup-intake.lock}"
+  flock -n 9 || { echo "Ein Deployment läuft bereits." >&2; exit 1; }
+
+  cd "$app"
+  # If the connection to GitHub drops, the deploy runs to its end.
+  trap '' HUP PIPE
+  exec 3>&1 >>"$log" 2>&1
+  trap finish EXIT
+  echo "== $mode $(date '+%Y-%m-%d %H:%M:%S')"
+
+  # Permissions set on storage and database are no change of the code.
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fileMode GIT_CONFIG_VALUE_0=false
+  [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { say "PROD ist nicht auf main."; exit 1; }
+  git fetch -q origin main
+  show_state
+
+  if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    say "Geänderte Dateien auf PROD, zuerst von Hand klären."; exit 1
+  fi
+  if ! git merge-base --is-ancestor HEAD origin/main; then
+    say "PROD hat Commits, die auf GitHub fehlen, zuerst von Hand klären."; exit 1
+  fi
+  if [ "$mode" = check ]; then say "Nur geprüft, nichts geändert."; return; fi
+
+  build_release
+  switch_over
+  verify
+  rm -rf "$build"
+  say "Deployment fertig: $(git log -1 --format='%h %s')"
+}
+
+main "$@"

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Gate for the deploy key of GitHub Actions. Installed on vps06 as
+# /usr/local/sbin/guc-deploy-gate-clickup-intake and set as command= in authorized_keys, so the
+# key opens no shell and accepts only "check" and "deploy".
+set -euo pipefail
+
+case "${SSH_ORIGINAL_COMMAND:-}" in
+  check|deploy) exec /usr/local/lib/guc/guc-deploy-clickup-intake "$SSH_ORIGINAL_COMMAND" ;;
+  *) echo "Erlaubt sind nur check und deploy." >&2; exit 2 ;;
+esac

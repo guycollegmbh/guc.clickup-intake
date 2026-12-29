@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Sets up the deploy through GitHub Actions on vps06. Run again after every change of
+# deploy/guc-deploy or deploy/guc-deploy-gate, the server runs copies of them.
+#
+# On the server as guycolle, can be repeated at any time:
+#   cd /var/www/clickup-intake && git fetch origin main
+#   git show origin/main:deploy/guc-deploy-install | bash
+set -euo pipefail
+
+key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINEBT8VEJxhWmTspdxsihH58NBUib0DKHJm3xXmYU78Z github-actions-deploy@guc.clickup-intake'
+# Fingerprint behind the secret PROD_KNOWN_HOSTS
+hostkey='SHA256:ZaU3OOy8mDnIrdbPY5K4tbB5sYjXYkBJIPMdyA9aBNw'
+
+main() {
+  local app=/var/www/clickup-intake ref=origin/main
+  # Own names: guc-deploy-gate and guc-deploy on this server belong to guc.dns-manager.
+  local gate=/usr/local/sbin/guc-deploy-gate-clickup-intake
+  local script=/usr/local/lib/guc/guc-deploy-clickup-intake
+  local keys="$HOME/.ssh/authorized_keys" tmp tool rc
+  cd "$app"
+
+  for tool in git composer npm node php rsync curl flock; do
+    command -v "$tool" >/dev/null || { echo "Fehlt auf dem Server: $tool" >&2; exit 1; }
+  done
+  if [ "$(ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f2)" != "$hostkey" ]; then
+    echo "FEHLER: Host-Key weicht ab, Secret PROD_KNOWN_HOSTS nicht verwenden. Nichts geändert." >&2; exit 1
+  fi
+  echo "ok  Host-Key stimmt mit PROD_KNOWN_HOSTS überein"
+
+  tmp="$(mktemp -d)"
+  git show "$ref:deploy/guc-deploy" > "$tmp/deploy"
+  git show "$ref:deploy/guc-deploy-gate" > "$tmp/gate"
+  bash -n "$tmp/deploy"; bash -n "$tmp/gate"
+  sudo install -d -o root -g root -m 0755 "${script%/*}"
+  sudo install -o root -g root -m 0755 "$tmp/deploy" "$script"
+  sudo install -o root -g root -m 0755 "$tmp/gate" "$gate"
+  rm -rf "$tmp"
+  echo "ok  Tor und Skript installiert"
+
+  # The gate has to refuse everything else before the key is accepted.
+  rc=0; SSH_ORIGINAL_COMMAND='bash -i' "$gate" 2>/dev/null </dev/null || rc=$?
+  [ "$rc" = 2 ] || { echo "FEHLER: Das Tor lässt andere Befehle zu." >&2; exit 1; }
+  echo "ok  Tor lehnt andere Befehle ab"
+
+  install -d -m 0700 "$HOME/.ssh"; touch "$keys"; chmod 600 "$keys"
+  if grep -qF "$(cut -d' ' -f2 <<<"$key")" "$keys"; then
+    echo "ok  Schlüssel war schon eingetragen"
+  else
+    cp -p "$keys" "$keys.bak-$(date +%Y%m%d-%H%M%S)"
+    [ -z "$(tail -c1 "$keys")" ] || echo >> "$keys"
+    printf 'command="%s",restrict %s\n' "$gate" "$key" >> "$keys"
+    echo "ok  Schlüssel eingetragen"
+  fi
+  grep -qF "command=\"$gate\",restrict $(cut -d' ' -f1,2 <<<"$key")" "$keys" || {
+    echo "FEHLER: Der Schlüssel in $keys ist nicht an das Tor gebunden." >&2; exit 1; }
+
+  echo; SSH_ORIGINAL_COMMAND=check "$gate" </dev/null
+}
+
+main "$@"

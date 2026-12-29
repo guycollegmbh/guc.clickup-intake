@@ -24,16 +24,53 @@ Vorlagen aller Server-Dateien liegen in `deploy/`.
 
 ## Deploy
 
-Code kommt über Pull Request von `develop` nach `main` (CI grün). Dann auf dem Server:
+Code kommt über Pull Request von `develop` nach `main` (CI grün). Ein Merge deployt nichts. Der Deploy
+startet von Hand: GitHub, Actions, «Deploy PROD», Run workflow (Branch `main`), oder:
 
 ```bash
-ssh guycolle@85.215.157.193
-/var/www/clickup-intake/deploy/deploy.sh
+gh workflow run deploy.yml -f modus=check     # zeigt, was offen ist, ändert nichts
+gh workflow run deploy.yml -f modus=deploy    # bringt main auf PROD
 ```
 
-Das Skript holt `main`, schaltet in den Wartungsmodus, installiert Abhängigkeiten, baut die Assets,
-migriert, cacht, lädt PHP-FPM neu und startet den Worker neu. Scheitert ein Schritt, bleibt die App
-im Wartungsmodus: Ursache beheben und erneut starten oder `sudo -u clickupintake php artisan up`.
+Der Workflow verbindet sich mit einem eigenen SSH-Schlüssel. Er ist auf vps06 an
+`/usr/local/sbin/guc-deploy-gate-clickup-intake` gebunden, öffnet keine Shell und nimmt nur `check` und
+`deploy` an. Das Tor startet `/usr/local/lib/guc/guc-deploy-clickup-intake`. (`guc-deploy-gate` und
+`guc-deploy` ohne Zusatz gehören zu guc.dns-manager.)
+
+Ablauf von `deploy`:
+
+1. Abbruch, wenn PROD geänderte Dateien oder Commits hat, die auf GitHub fehlen.
+2. `main` in `~/.cache/guc-deploy/clickup-intake` bauen (Composer, npm). Scheitert der Build, bleibt PROD
+   unverändert und online.
+3. Wartungsmodus, Sicherung der Datenbank nach `database/database.sqlite.pre-deploy-<zeit>`. Nur die
+   neuste bleibt, weil sie Mail-Inhalte enthält.
+4. Code, `vendor` und Assets einspielen, migrieren, Caches, PHP-FPM und Worker neu, Wartungsmodus aus.
+5. Prüfen: `/up`, `/login`, `/`, Sidebar-Seite, Livewire-Upload nur mit Anmeldung.
+
+Das Repo ist öffentlich, die Logs auf GitHub damit auch. Dort steht nur der Ablauf, die Einzelheiten
+stehen auf dem Server in `storage/logs/deploy.log`.
+
+### Einrichten (einmalig und nach Änderungen an `deploy/guc-deploy*`)
+
+PROD führt Kopien der Skripte aus. Auf dem Server als `guycolle`, beliebig oft wiederholbar:
+
+```bash
+cd /var/www/clickup-intake && git fetch origin main
+git show origin/main:deploy/guc-deploy-install | bash
+```
+
+Secrets im Repo: `PROD_SSH_KEY` (nur für diesen Zweck), `PROD_SSH_TARGET`, `PROD_KNOWN_HOSTS`.
+Schlüssel ersetzen: `ssh-keygen -t ed25519`, neues `PROD_SSH_KEY`, öffentlicher Teil in
+`deploy/guc-deploy-install`, neu einrichten, alte Zeile aus `~/.ssh/authorized_keys` entfernen.
+
+### Wenn ein Deploy scheitert
+
+- **«PROD ist unverändert»:** Ursache beheben, erneut starten.
+- **«PROD bleibt im Wartungsmodus»:** Ursache auf `main` beheben oder den Release dort mit `git revert`
+  zurücknehmen, Deploy erneut starten.
+- **«die Prüfung ist fehlgeschlagen»:** Der neue Stand ist live, `storage/logs/laravel-*.log` prüfen.
+- **GitHub nicht erreichbar:** `/usr/local/lib/guc/guc-deploy-clickup-intake deploy` als `guycolle` auf dem
+  Server.
 
 ## Ersteinrichtung (wie am 2026-11-03 ausgeführt)
 

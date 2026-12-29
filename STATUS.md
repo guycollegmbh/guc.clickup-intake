@@ -457,3 +457,9 @@ Für Schritt 7 (`docs/02-setup.md`):
 - CI baut mit Node 24 (Server wird von Node 20 auf 24 umgestellt).
 - Offen nach dem Deploy: `php artisan route:list -v --path=livewire` muss bei `upload-file`
   `Authenticate` zeigen.
+
+## Deploy über GitHub Actions (2026-12-29)
+
+- Workflow «Deploy PROD» (`check`, `deploy`), nur von Hand, wie bei guc.dns-manager. Ersetzt
+  `deploy/deploy.sh`. Ablauf und Einrichtung in `docs/02-setup.md`.
+- Offen: `deploy/guc-deploy-install` einmal auf vps06 ausführen, danach erster Lauf mit `check`.

@@ -1,0 +1,38 @@
+name: Deploy PROD
+
+# By hand only: a merge to main is not yet the decision to deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      modus:
+        description: 'check zeigt nur den Stand, deploy bringt main auf PROD'
+        type: choice
+        options: [check, deploy]
+        default: check
+
+permissions: {}
+
+concurrency:
+  group: prod
+  cancel-in-progress: false
+
+jobs:
+  prod:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # On the server the key is bound to deploy/guc-deploy-gate and accepts only "check" and
+      # "deploy". The server runs its own copy of deploy/guc-deploy.
+      - name: Start the deploy on the server
+        env:
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
+          SSH_TARGET: ${{ secrets.PROD_SSH_TARGET }}
+          MODUS: ${{ inputs.modus }}
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/prod; printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts)
+          ssh -T -i ~/.ssh/prod -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+            "$SSH_TARGET" "$MODUS"
