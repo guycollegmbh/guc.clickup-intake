@@ -113,6 +113,9 @@ class TriageActions
      * E1), also when an admin acts for someone else. The comment names the acting user.
      * Graph first, status second: if the request fails, nothing is marked as forwarded.
      * The whole sequence runs under a lock per item.
+     *
+     * Exchange only sends as the mailbox owner, so the original sender goes into Reply-To. The
+     * receiving side can tell who wrote the mail (E13).
      */
     public function forwardToSupport(IntakeItem $item, User $actor): TriageResult
     {
@@ -132,6 +135,7 @@ class TriageActions
                 $this->tokens->graphFor($owner)->post('me/messages/'.rawurlencode($item->graph_message_id).'/forward', [
                     'comment' => 'Über ClickUp-Intake weitergeleitet von '.e($actor->name),
                     'toRecipients' => [['emailAddress' => ['address' => $address]]],
+                    ...self::replyToSender($item),
                 ]);
             } catch (Throwable $e) {
                 $this->report('Forwarding an intake mail failed.', $item, $owner, $e);
@@ -151,6 +155,25 @@ class TriageActions
         }
 
         return $this->syncCategory($item);
+    }
+
+    /**
+     * Reply-To with the original sender for the forward request. Empty without a valid sender
+     * address: the mail is forwarded anyway, Graph would reject the whole request otherwise.
+     *
+     * @return array{message?: array{replyTo: list<array{emailAddress: array<string, string>}>}}
+     */
+    private static function replyToSender(IntakeItem $item): array
+    {
+        $email = trim((string) $item->from_email);
+
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return [];
+        }
+
+        $sender = array_filter(['name' => trim((string) $item->from_name), 'address' => $email], filled(...));
+
+        return ['message' => ['replyTo' => [['emailAddress' => $sender]]]];
     }
 
     /**

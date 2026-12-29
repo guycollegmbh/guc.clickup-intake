@@ -447,3 +447,10 @@ Für Schritt 7 (`docs/02-setup.md`):
   Danach laufen Mac und iPhone. Zentrale Verteilung auf dem iPhone angekommen.
 - Offen: selbst installierte Kopie in Outlook Web und Mac entfernen, sobald die zentrale
   Verteilung dort ankommt (sonst doppelt im Apps-Menü).
+
+## Weiterleiten mit Reply-To (E13, 2026-12-29)
+
+- `TriageActions::forwardToSupport` setzt den ursprünglichen Absender als `Reply-To`, für App und
+  Sidebar.
+- Offen: Test mit echter Mail (nimmt Graph `message.replyTo` bei `forward` an?) vor dem Deploy.
+- Offen: Auswertung von `Reply-To` im Ticketsystem. Bis dahin bleibt der Outlook-User Ersteller.

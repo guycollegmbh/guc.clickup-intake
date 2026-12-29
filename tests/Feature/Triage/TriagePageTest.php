@@ -191,6 +191,7 @@ it('forwards to the configured support address only, with comment and category',
         ->and($request->data())->toBe([
             'comment' => 'Über ClickUp-Intake weitergeleitet von '.$item->user->name,
             'toRecipients' => [['emailAddress' => ['address' => SUPPORT_ADDRESS]]],
+            'message' => ['replyTo' => [['emailAddress' => ['name' => 'Erika Beispiel', 'address' => 'erika@example.test']]]],
         ]);
     Http::assertSent(fn (Request $r): bool => $r->method() === 'PATCH' && $r['categories'] === ['Rot', 'Support ✓']);
 
@@ -199,6 +200,22 @@ it('forwards to the configured support address only, with comment and category',
         ->and($item->processed_by)->toBe($item->user_id)
         ->and($item->outlook_category_synced_at)->not->toBeNull();
 });
+
+it('sets Reply-To only with a usable sender address', function (?string $name, ?string $email, ?array $message) {
+    $item = triageItem(attributes: ['from_name' => $name, 'from_email' => $email]);
+    FakeGraph::fake([
+        'POST me/messages/msg-1/forward' => Http::response(null, 202),
+        ...categoryRoutes(),
+    ]);
+
+    expect(app(TriageActions::class)->forwardToSupport($item, $item->user))->toBe(TriageResult::Done)
+        ->and(forwardRequest()->data()['message'] ?? null)->toBe($message)
+        ->and(forwardRequest()['toRecipients'])->toBe([['emailAddress' => ['address' => SUPPORT_ADDRESS]]]);
+})->with([
+    'no name' => [null, 'erika@example.test', ['replyTo' => [['emailAddress' => ['address' => 'erika@example.test']]]]],
+    'no address' => ['Erika Beispiel', null, null],
+    'legacy Exchange address' => ['Erika Beispiel', '/O=EXCHANGELABS/OU=X/CN=ERIKA', null],
+]);
 
 it('forwards an item of another user with that user\'s token and names the admin', function () {
     $item = triageItem();
