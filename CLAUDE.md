@@ -4,7 +4,7 @@ Internes Tool der GUYCOLLE GmbH. Outlook-Mails mit der Kategorie «ClickUp» wer
 Graph in eine Triage-Queue geholt und dort zu ClickUp-Tasks.
 
 - Spezifikation: `docs/AGENT_PROMPT.md`
-- Entscheide: `docs/01-decisions.md` (E1 bis E12, gehen der Spezifikation vor)
+- Entscheide: `docs/01-decisions.md` (E1 bis E13, gehen der Spezifikation vor)
 - Harte Regeln: `.claude/rules/intake.md`
 - Arbeitsstand: `STATUS.md`
 

@@ -456,6 +456,20 @@ in der App zu prüfen, ob die Aktion ausgeführt wurde.
 
 ---
 
+## E13: Ursprünglicher Absender als Reply-To beim Weiterleiten (2026-12-29)
+
+Auf Wunsch des Inhabers: Ersteller im Helpdesk soll der Absender der Mail sein, nicht der
+Outlook-User, der weiterleitet.
+
+- Exchange sendet nur im Namen des eigenen Postfachs, eine externe Adresse im `From` wird
+  abgelehnt. «An Support weiterleiten» setzt darum den ursprünglichen Absender als `Reply-To`
+  (`message.replyTo` im Graph-Aufruf `forward`). Empfänger bleibt nur die Support-Adresse (R14).
+- Ohne gültige Absenderadresse wird ohne `Reply-To` weitergeleitet.
+- `Reply-To` ist ein Standard-Header, es entsteht keine Kopplung an das Ticketsystem (R1). Dass
+  daraus der Ersteller wird, muss das Ticketsystem selbst umsetzen.
+
+---
+
 ## Weitere Punkte aus Runde 1
 
 | # | Punkt | Stand |
